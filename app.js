@@ -124,7 +124,7 @@ async function daily() {
     <div class="card">
       <div class="form-grid" style="margin-bottom:12px">
         <label class="field">วันที่<input type="date" id="d" value="${dailyDate}"></label>
-        <label class="field">ข้าวสุกที่หุงจริง (กรัม)<input type="number" id="rice" min="0" value="${note?.rice_cooked_g ?? ''}"></label>
+        <label class="field">ข้าวสุกที่หุงจริง (กรัม) <span class="muted small">ใช้คิดน้ำปรุงข้าว</span><input type="number" id="rice" min="0" value="${note?.rice_cooked_g ?? ''}"></label>
         <label class="field">หมายเหตุ<input type="text" id="note" value="${esc(note?.note ?? '')}"></label>
       </div>
       <div class="table-wrap"><table><thead><tr><th>ไส้</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ราคาพิเศษ</th><th class="num">ทิ้ง</th></tr></thead><tbody>
@@ -269,13 +269,13 @@ async function settings() {
       <button class="primary" id="saveSet">บันทึก</button></div></div>
 
     <div class="card"><h2>วัตถุดิบ (ราคาแพ็กที่ซื้อประจำ)</h2>
-      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "ซื้อเข้า"</p>
-      <div class="table-wrap"><table><thead><tr><th>ชื่อ</th><th>หน่วย</th><th class="num">ปริมาณ/แพ็ก</th><th class="num">ราคา/แพ็ก</th><th class="num">ราคา/หน่วย</th><th>ร้าน</th><th class="num">ยอดยกมา</th><th class="num">ส่งของ (วัน)</th><th class="num">สำรอง (วัน)</th></tr></thead><tbody>
+      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "ซื้อเข้า" • ช่อง "ใช้ต่อข้าวสุก 1 กก." (เช่น น้ำปรุงข้าว 45 มล. ต่อข้าว 1.4 กก. = 32.14) ทำให้สต็อกคิดจากข้าวที่หุงจริงในวันนั้น ส่วนต้นทุนต่อชิ้นยังใช้สูตรต่อชิ้น</p>
+      <div class="table-wrap"><table><thead><tr><th>ชื่อ</th><th>หน่วย</th><th class="num">ปริมาณ/แพ็ก</th><th class="num">ราคา/แพ็ก</th><th class="num">ราคา/หน่วย</th><th>ร้าน</th><th class="num">ยอดยกมา</th><th class="num">ส่งของ (วัน)</th><th class="num">สำรอง (วัน)</th><th class="num" title="ถ้าใส่ วันที่กรอกข้าวที่หุงจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสุก 1 กก.</th></tr></thead><tbody>
       ${ings.map((i) => `<tr data-ing="${i.id}"><td><input type="text" class="name" value="${esc(i.name)}"></td><td><input type="text" class="unit" value="${esc(i.unit)}" style="width:70px"></td>
         <td><input type="number" step="any" class="pack_qty" value="${i.pack_qty}"></td><td><input type="number" step="any" class="pack_price" value="${i.pack_price}"></td>
         <td class="num">${num(i.unit_price, 4)}</td><td><input type="text" class="shop" value="${esc(i.shop ?? '')}"></td>
-        <td><input type="number" step="any" class="opening_stock" value="${i.opening_stock}"></td><td><input type="number" step="any" class="lead_days" value="${i.lead_days}"></td><td><input type="number" step="any" class="safety_days" value="${i.safety_days}"></td></tr>`).join('')}
-      <tr data-ing="new"><td><input type="text" class="name" placeholder="+ วัตถุดิบใหม่"></td><td><input type="text" class="unit" placeholder="กรัม" style="width:70px"></td><td><input type="number" step="any" class="pack_qty"></td><td><input type="number" step="any" class="pack_price"></td><td></td><td><input type="text" class="shop"></td><td><input type="number" step="any" class="opening_stock"></td><td><input type="number" step="any" class="lead_days"></td><td><input type="number" step="any" class="safety_days"></td></tr>
+        <td><input type="number" step="any" class="opening_stock" value="${i.opening_stock}"></td><td><input type="number" step="any" class="lead_days" value="${i.lead_days}"></td><td><input type="number" step="any" class="safety_days" value="${i.safety_days}"></td><td><input type="number" step="any" class="per_kg_rice" value="${i.per_kg_rice == null ? '' : +Number(i.per_kg_rice).toFixed(4)}"></td></tr>`).join('')}
+      <tr data-ing="new"><td><input type="text" class="name" placeholder="+ วัตถุดิบใหม่"></td><td><input type="text" class="unit" placeholder="กรัม" style="width:70px"></td><td><input type="number" step="any" class="pack_qty"></td><td><input type="number" step="any" class="pack_price"></td><td></td><td><input type="text" class="shop"></td><td><input type="number" step="any" class="opening_stock"></td><td><input type="number" step="any" class="lead_days"></td><td><input type="number" step="any" class="safety_days"></td><td><input type="number" step="any" class="per_kg_rice"></td></tr>
       </tbody></table></div>
       <div class="row" style="margin-top:12px"><button class="primary" id="saveIng">บันทึกวัตถุดิบ</button></div></div>
 
@@ -301,6 +301,7 @@ async function settings() {
       const row = {};
       for (const f of fields) { const v = tr.querySelector('.' + f).value.trim(); row[f] = numeric.has(f) ? (v === '' ? undefined : Number(v)) : (v || null); }
       Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+      const pkr = tr.querySelector('.per_kg_rice').value.trim(); row.per_kg_rice = pkr === '' ? null : Number(pkr);
       if (tr.dataset.ing === 'new') {
         if (!row.name) continue;
         if (!row.unit) return toast('ใส่หน่วยของวัตถุดิบใหม่', true);
