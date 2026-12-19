@@ -28,7 +28,7 @@ async function q(promise) {
 const getSettings = async () => Object.fromEntries((await q(db.from('settings').select('*'))).map((r) => [r.key, Number(r.value)]));
 
 // ---------- router ----------
-const pages = { dashboard, daily, purchases, stock, settings };
+const pages = { dashboard, daily, preorders, purchases, stock, settings };
 async function route() {
   const page = (location.hash.slice(1) || 'dashboard').split('?')[0];
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
@@ -410,4 +410,134 @@ async function settings() {
     }
     toast('บันทึกสูตรแล้ว'); settings();
   };
+}
+
+
+// ---------- พรีออเดอร์ ----------
+const PO_STATUS = { pending: ['รอทำ', 'warn'], ready: ['ทำเสร็จ รอรับ', 'ok'], picked: ['รับแล้ว', 'ok'], cancelled: ['ยกเลิก', 'bad'] };
+let poShowPast = false, poEditId = null;
+async function preorders() {
+  const today = todayISO();
+  let ordQ = db.from('preorders').select('*, preorder_items(filling_id, qty, unit_price)').order('pickup_date').order('pickup_time', { nullsFirst: false }).order('id');
+  ordQ = poShowPast ? ordQ.lt('pickup_date', today).limit(100) : ordQ.gte('pickup_date', today);
+  const [orders, fills, set] = await Promise.all([q(ordQ), q(db.from('fillings').select('*').eq('active', true).order('sort_order')), getSettings()]);
+  if (poShowPast) orders.reverse();
+  const fname = Object.fromEntries(fills.map((f) => [f.id, f.name]));
+  const riceG = set.rice_g_per_piece || 70;
+  const total = (o) => o.preorder_items.reduce((t, i) => t + i.qty * i.unit_price, 0);
+  const pieces = (o) => o.preorder_items.reduce((t, i) => t + i.qty, 0);
+  const editing = poEditId ? orders.find((o) => o.id === poEditId) : null;
+  if (poEditId && !editing) poEditId = null;
+  const eq = (fid) => editing?.preorder_items.find((i) => i.filling_id === fid)?.qty ?? '';
+
+  // สรุปยอดที่ต้องเตรียมต่อวัน (เฉพาะที่ยังไม่รับ/ไม่ยกเลิก)
+  const prep = {};
+  if (!poShowPast) for (const o of orders) {
+    if (o.status === 'picked' || o.status === 'cancelled') continue;
+    const d = (prep[o.pickup_date] ??= { n: 0, byF: {} });
+    for (const i of o.preorder_items) { d.byF[i.filling_id] = (d.byF[i.filling_id] || 0) + i.qty; d.n += i.qty; }
+  }
+  const prepDates = Object.keys(prep).sort();
+  const byDate = {};
+  for (const o of orders) (byDate[o.pickup_date] ??= []).push(o);
+
+  app.innerHTML = `
+    <h1>พรีออเดอร์</h1>
+    <p class="muted small">กรอกออเดอร์ที่ลูกค้าสั่งทาง LINE • พอลูกค้ามารับ กด "รับแล้ว" ยอดจะบวกเข้าบันทึกรายวัน (ทั้งช่องทำและขาย) ให้เอง ไม่ต้องกรอกซ้ำ</p>
+    <div class="card" id="poForm">
+      <h2>${editing ? `แก้ออเดอร์ของ ${esc(editing.customer)}` : 'เพิ่มออเดอร์'}</h2>
+      <div class="form-grid">
+        <label class="field">ชื่อลูกค้า<input type="text" id="poCust" value="${esc(editing?.customer ?? '')}"></label>
+        <label class="field">LINE / เบอร์<input type="text" id="poContact" value="${esc(editing?.contact ?? '')}"></label>
+        <label class="field">วันรับ<input type="date" id="poDate" value="${editing?.pickup_date ?? today}"></label>
+        <label class="field">เวลารับ<input type="text" id="poTime" placeholder="เช่น 12:00" value="${esc(editing?.pickup_time ?? '')}"></label>
+      </div>
+      <div class="form-grid" style="margin-top:12px">
+        ${fills.map((f) => `<label class="field">${esc(f.name)} <span class="small">(${baht(f.sell_price)})</span><input type="number" min="0" class="poQty" data-f="${f.id}" data-p="${f.sell_price}" value="${eq(f.id)}"></label>`).join('')}
+      </div>
+      <div class="form-grid" style="margin-top:12px">
+        <label class="field">มัดจำที่รับแล้ว (บาท)<input type="number" min="0" step="any" id="poDep" value="${editing?.deposit ?? ''}"></label>
+        <label class="field">หมายเหตุ<input type="text" id="poNote" value="${esc(editing?.note ?? '')}"></label>
+        <label class="field" style="flex-direction:row;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" id="poPaid" ${editing?.paid ? 'checked' : ''}> จ่ายครบแล้ว</label>
+      </div>
+      <div class="row spread" style="margin-top:12px">
+        <div id="poSum" class="muted"></div>
+        <div class="row">${editing ? '<button id="poCancelEdit">ยกเลิกการแก้</button>' : ''}<button class="primary" id="poSave">${editing ? 'บันทึกการแก้' : 'เพิ่มออเดอร์'}</button></div>
+      </div>
+    </div>
+
+    ${prepDates.length ? `<div class="card"><h2>ต้องเตรียม</h2><div class="table-wrap"><table><thead><tr><th>วันรับ</th>${fills.map((f) => `<th class="num">${esc(f.name)}</th>`).join('')}<th class="num">รวม</th><th class="num">ข้าวสุกที่ต้องหุง</th></tr></thead><tbody>
+      ${prepDates.map((d) => `<tr><td>${dateLabel(d)}</td>${fills.map((f) => `<td class="num">${num(prep[d].byF[f.id] || 0)}</td>`).join('')}<td class="num"><b>${num(prep[d].n)}</b></td><td class="num">${num(prep[d].n * riceG)} ก.</td></tr>`).join('')}
+      </tbody></table></div><p class="muted small">ข้าวคิดปั้นละ ${num(riceG)} กรัม (แก้ได้ในหน้าตั้งค่า) • นับเฉพาะออเดอร์ที่ยังไม่รับและไม่ยกเลิก</p></div>` : ''}
+
+    <div class="card">
+      <div class="row spread"><h2>${poShowPast ? 'ออเดอร์ที่ผ่านมา' : 'ออเดอร์ตั้งแต่วันนี้'}</h2><button id="poPast">${poShowPast ? 'ดูออเดอร์ที่จะถึง' : 'ดูออเดอร์ที่ผ่านมา'}</button></div>
+      ${Object.keys(byDate).length ? Object.entries(byDate).map(([d, list]) => `
+        <h3 style="margin:14px 0 6px">${dateLabel(d)} <span class="muted small">${list.filter((o) => o.status !== 'cancelled').length} ออเดอร์ • ${num(list.filter((o) => o.status !== 'cancelled').reduce((t, o) => t + pieces(o), 0))} ชิ้น</span></h3>
+        <div class="table-wrap"><table><thead><tr><th>เวลา</th><th>ลูกค้า</th><th>รายการ</th><th class="num">ยอด</th><th class="num">ค้างจ่าย</th><th>สถานะ</th><th></th></tr></thead><tbody>
+        ${list.map((o) => { const t = total(o), due = o.paid ? 0 : Math.max(t - Number(o.deposit), 0), [sl, sc] = PO_STATUS[o.status];
+          return `<tr${o.status === 'cancelled' ? ' class="muted"' : ''}><td>${esc(o.pickup_time ?? '')}</td>
+          <td>${esc(o.customer)}${o.contact ? `<div class="small muted">${esc(o.contact)}</div>` : ''}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</td>
+          <td class="small">${o.preorder_items.map((i) => `${esc(fname[i.filling_id] ?? 'ไส้ที่ปิดขาย')} ×${i.qty}`).join('<br>')}</td>
+          <td class="num">${baht(t)}</td><td class="num ${due > 0 ? 'neg' : 'pos'}">${due > 0 ? baht(due) : 'ครบ'}</td>
+          <td><span class="badge ${sc}">${sl}</span></td>
+          <td class="small" style="white-space:nowrap">${o.status === 'picked' || o.status === 'cancelled' ? '' : `${o.status === 'pending' ? `<button class="link pos" data-po-ready="${o.id}">ทำเสร็จ</button>` : ''}<button class="link pos" data-po-pick="${o.id}">รับแล้ว</button><button class="link" style="color:var(--ink)" data-po-edit="${o.id}">แก้</button><button class="link" data-po-cancel="${o.id}">ยกเลิก</button>`}${o.status === 'cancelled' ? `<button class="link" data-po-del="${o.id}">ลบ</button>` : ''}</td></tr>`; }).join('')}
+        </tbody></table></div>`).join('') : '<p class="muted">ยังไม่มีออเดอร์</p>'}
+    </div>`;
+
+  const $ = (id) => document.getElementById(id);
+  const calc = () => {
+    let n = 0, t = 0;
+    app.querySelectorAll('.poQty').forEach((i) => { const v = Number(i.value) || 0; n += v; t += v * Number(i.dataset.p); });
+    const dep = Number($('poDep').value) || 0;
+    $('poSum').innerHTML = n ? `${num(n)} ชิ้น • รวม <b>${baht(t)}</b> บาท${dep ? ` • ค้างจ่าย ${baht(Math.max(t - dep, 0))}` : ''}` : '';
+  };
+  app.querySelectorAll('.poQty, #poDep').forEach((i) => (i.oninput = calc)); calc();
+  $('poPast').onclick = () => { poShowPast = !poShowPast; poEditId = null; preorders(); };
+  if ($('poCancelEdit')) $('poCancelEdit').onclick = () => { poEditId = null; preorders(); };
+
+  $('poSave').onclick = async () => {
+    const customer = $('poCust').value.trim(), pickup_date = $('poDate').value;
+    const items = [...app.querySelectorAll('.poQty')].map((i) => ({ filling_id: Number(i.dataset.f), qty: Math.round(Number(i.value) || 0), unit_price: Number(i.dataset.p) })).filter((i) => i.qty > 0);
+    if (!customer) return toast('ใส่ชื่อลูกค้า', true);
+    if (!pickup_date) return toast('เลือกวันรับ', true);
+    if (!items.length) return toast('ใส่จำนวนอย่างน้อย 1 ไส้', true);
+    const row = { customer, contact: $('poContact').value.trim() || null, pickup_date, pickup_time: $('poTime').value.trim() || null,
+      deposit: Number($('poDep').value) || 0, paid: $('poPaid').checked, note: $('poNote').value.trim() || null };
+    let id = poEditId;
+    if (id) {
+      // ราคาเดิมของไส้ที่มีอยู่แล้วคงไว้
+      const old = Object.fromEntries(editing.preorder_items.map((i) => [i.filling_id, i.unit_price]));
+      items.forEach((i) => { if (old[i.filling_id] != null) i.unit_price = old[i.filling_id]; });
+      await q(db.from('preorders').update(row).eq('id', id));
+      await q(db.from('preorder_items').delete().eq('preorder_id', id));
+    } else id = (await q(db.from('preorders').insert(row).select().single())).id;
+    await q(db.from('preorder_items').insert(items.map((i) => ({ ...i, preorder_id: id }))));
+    toast(poEditId ? 'แก้ออเดอร์แล้ว' : 'เพิ่มออเดอร์แล้ว'); poEditId = null; preorders();
+  };
+
+  const find = (id) => orders.find((o) => o.id === Number(id));
+  app.querySelectorAll('[data-po-edit]').forEach((b) => (b.onclick = () => { poEditId = Number(b.dataset.poEdit); preorders().then(() => $('poForm').scrollIntoView({ behavior: 'smooth' })); }));
+  app.querySelectorAll('[data-po-ready]').forEach((b) => (b.onclick = async () => { await q(db.from('preorders').update({ status: 'ready' }).eq('id', b.dataset.poReady)); preorders(); }));
+  app.querySelectorAll('[data-po-cancel]').forEach((b) => (b.onclick = async () => {
+    if (!confirm(`ยกเลิกออเดอร์ของ ${find(b.dataset.poCancel).customer}?`)) return;
+    await q(db.from('preorders').update({ status: 'cancelled' }).eq('id', b.dataset.poCancel)); preorders();
+  }));
+  app.querySelectorAll('[data-po-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('ลบออเดอร์นี้ถาวร?')) return;
+    await q(db.from('preorders').delete().eq('id', b.dataset.poDel)); preorders();
+  }));
+  app.querySelectorAll('[data-po-pick]').forEach((b) => (b.onclick = async () => {
+    const o = find(b.dataset.poPick);
+    if (!confirm(`${o.customer} รับของแล้ว?\nยอด ${pieces(o)} ชิ้น จะบวกเข้าบันทึกวันที่ ${dateLabel(o.pickup_date)} ทั้งช่องทำและขาย`)) return;
+    // กันกดซ้ำ: เปลี่ยนสถานะเฉพาะถ้ายังไม่เคยบันทึก
+    const upd = await q(db.from('preorders').update({ status: 'picked', paid: true, logged: true }).eq('id', o.id).eq('logged', false).select());
+    if (!upd.length) { toast('ออเดอร์นี้บันทึกไปแล้ว'); return preorders(); }
+    const existing = await q(db.from('daily_log').select('*').eq('log_date', o.pickup_date));
+    const ex = Object.fromEntries(existing.map((l) => [l.filling_id, l]));
+    const rows = o.preorder_items.map((i) => ({ log_date: o.pickup_date, filling_id: i.filling_id,
+      made: (ex[i.filling_id]?.made || 0) + i.qty, sold: (ex[i.filling_id]?.sold || 0) + i.qty, special_price: ex[i.filling_id]?.special_price ?? null }));
+    await q(db.from('daily_log').upsert(rows, { onConflict: 'log_date,filling_id' }));
+    toast('บันทึกยอดขายแล้ว'); preorders();
+  }));
 }
