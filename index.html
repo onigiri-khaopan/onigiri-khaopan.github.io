@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ข้าวปั้น — ระบบร้าน</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🍙 ข้าวปั้น</div>
+    <nav id="nav">
+      <a href="#dashboard" data-page="dashboard">ภาพรวม</a>
+      <a href="#daily" data-page="daily">บันทึกรายวัน</a>
+      <a href="#purchases" data-page="purchases">ซื้อเข้า</a>
+      <a href="#stock" data-page="stock">สต็อก</a>
+      <a href="#settings" data-page="settings">ตั้งค่า</a>
+    </nav>
+  </header>
+  <main id="app"><p class="muted">กำลังโหลด…</p></main>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

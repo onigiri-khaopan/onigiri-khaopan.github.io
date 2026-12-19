@@ -1,0 +1,345 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+const app = document.getElementById('app');
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
+const baht = (v) => num(v, 2);
+const signCls = (v) => (Number(v) < 0 ? 'neg' : 'pos');
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const monthKey = (iso) => iso.slice(0, 7);
+const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const monthLabel = (key) => { const [y, m] = key.split('-').map(Number); return `${TH_MONTHS[m - 1]} ${y}`; };
+const dateLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${TH_MONTHS[m - 1]} ${y}`; };
+
+function toast(msg, isError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'toast' + (isError ? ' error' : ''); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), isError ? 5000 : 2200);
+}
+async function q(promise) {
+  const { data, error } = await promise;
+  if (error) { toast('ผิดพลาด: ' + error.message, true); throw error; }
+  return data;
+}
+const getSettings = async () => Object.fromEntries((await q(db.from('settings').select('*'))).map((r) => [r.key, Number(r.value)]));
+
+// ---------- router ----------
+const pages = { dashboard, daily, purchases, stock, settings };
+async function route() {
+  const page = (location.hash.slice(1) || 'dashboard').split('?')[0];
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
+  app.innerHTML = '<p class="muted">กำลังโหลด…</p>';
+  try { await (pages[page] || dashboard)(); } catch (e) { console.error(e); app.innerHTML = `<div class="card neg">โหลดไม่สำเร็จ: ${esc(e.message)}</div>`; }
+}
+window.addEventListener('hashchange', route);
+route();
+
+// ---------- ภาพรวม ----------
+let selectedMonth = null;
+async function dashboard() {
+  const [pnl, costs, stockRows, logs, set] = await Promise.all([
+    q(db.from('monthly_pnl').select('*').order('month')),
+    q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
+    q(db.from('stock_status').select('*').order('sort_order')),
+    q(db.from('daily_log').select('made, sold, filling_id')),
+    getSettings(),
+  ]);
+  const months = new Set(pnl.map((r) => monthKey(r.month)));
+  months.add(monthKey(todayISO()));
+  const monthList = [...months].sort();
+  if (!selectedMonth || !months.has(selectedMonth)) selectedMonth = monthKey(todayISO());
+  const fixed = (set.rent_per_month || 0) + (set.other_fixed_cost || 0);
+  const m = pnl.find((r) => monthKey(r.month) === selectedMonth) || { made: 0, sold: 0, waste: 0, revenue: 0, purchase_cost: 0, net_profit: -fixed, waste_value: 0 };
+
+  // ต้นทุนเฉลี่ยถ่วงน้ำหนักตามจำนวนที่ทำจริง
+  const costById = Object.fromEntries(costs.map((c) => [c.filling_id, c]));
+  let madeTot = 0, costTot = 0, priceTot = 0;
+  for (const l of logs) { const c = costById[l.filling_id]; if (!c) continue; madeTot += l.made; costTot += l.made * c.cost_per_piece; priceTot += l.made * c.sell_price; }
+  const avgCost = madeTot ? costTot / madeTot : (costs[0]?.cost_per_piece || 0);
+  const avgPrice = madeTot ? priceTot / madeTot : (costs[0]?.sell_price || 25);
+  const contrib = avgPrice - avgCost;
+  const breakeven = contrib > 0 ? Math.ceil(fixed / contrib) : 0;
+  const pct = breakeven ? Math.min(100, (m.sold / breakeven) * 100) : 0;
+  const margin = m.revenue ? m.net_profit / m.revenue : null;
+  const buffer = set.stock_buffer_days || 7;
+  const low = stockRows.filter((s) => s.avg_per_day > 0 && s.balance < s.avg_per_day * buffer);
+
+  app.innerHTML = `
+    <div class="row spread" style="margin-bottom:16px">
+      <div><h1>ภาพรวมธุรกิจ</h1><div class="muted small">รายรับ − ค่าวัตถุดิบที่ซื้อจริง − ค่าใช้จ่ายคงที่</div></div>
+      <select id="month">${monthList.map((k) => `<option value="${k}" ${k === selectedMonth ? 'selected' : ''}>${monthLabel(k)}</option>`).join('')}</select>
+    </div>
+    <div class="grid">
+      <div class="kpi"><div class="label">รายรับ</div><div class="value">${baht(m.revenue)}</div><div class="sub">บาท</div></div>
+      <div class="kpi"><div class="label">ค่าวัตถุดิบที่ซื้อ</div><div class="value">${baht(m.purchase_cost)}</div><div class="sub">บาท</div></div>
+      <div class="kpi"><div class="label">กำไร (ขาดทุน) สุทธิ</div><div class="value ${signCls(m.net_profit)}">${baht(m.net_profit)}</div><div class="sub">หลังหักค่าคงที่ ${baht(fixed)} บาท</div></div>
+      <div class="kpi"><div class="label">อัตรากำไรสุทธิ</div><div class="value ${signCls(margin)}">${margin == null ? '-' : num(margin * 100, 1) + '%'}</div><div class="sub">กำไรสุทธิ ÷ รายรับ</div></div>
+      <div class="kpi"><div class="label">ทำ / ขาย</div><div class="value">${num(m.made)} / ${num(m.sold)}</div><div class="sub">ชิ้น</div></div>
+      <div class="kpi"><div class="label">ของเสีย</div><div class="value neg">${num(m.waste)}</div><div class="sub">ชิ้น • มูลค่า ${baht(m.waste_value)} บาท</div></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h2>จุดคุ้มทุน</h2>
+        <div class="row spread"><span>ต้องขายต่อเดือน</span><b>${num(breakeven)} ชิ้น</b></div>
+        <div class="row spread"><span>ขายได้เดือนนี้</span><b>${num(m.sold)} ชิ้น</b></div>
+        <div class="bar" style="margin:10px 0"><span style="width:${pct}%"></span></div>
+        <div class="${m.sold >= breakeven ? 'pos' : 'neg'}">${m.sold >= breakeven ? `เกินจุดคุ้มทุนแล้ว ${num(m.sold - breakeven)} ชิ้น` : `ยังขาดอีก ${num(breakeven - m.sold)} ชิ้น`}</div>
+        <hr style="border:none;border-top:1px solid var(--line);margin:12px 0">
+        <div class="small muted">ต้นทุนเฉลี่ย ${baht(avgCost)} บาท/ชิ้น • ราคาขายเฉลี่ย ${baht(avgPrice)} • กำไรส่วนเพิ่ม ${baht(contrib)} บาท/ชิ้น<br>เป้าหมาย ${num(set.target_per_month)} ชิ้น/เดือน</div>
+      </div>
+      <div class="card">
+        <h2>ต้นทุนและกำไรต่อชิ้น</h2>
+        <table><thead><tr><th>ไส้</th><th class="num">ต้นทุน</th><th class="num">ราคา</th><th class="num">กำไร/ชิ้น</th></tr></thead><tbody>
+        ${costs.map((c) => `<tr><td>${esc(c.name)}</td><td class="num">${baht(c.cost_per_piece)}</td><td class="num">${baht(c.sell_price)}</td><td class="num ${signCls(c.margin_per_piece)}">${baht(c.margin_per_piece)}</td></tr>`).join('')}
+        </tbody></table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row spread"><h2>วัตถุดิบที่ควรสั่งเพิ่ม</h2><span class="muted small">ใช้เกณฑ์: คงเหลือน้อยกว่าที่ใช้ใน ${buffer} วัน</span></div>
+      ${low.length ? `<div class="table-wrap"><table><thead><tr><th>วัตถุดิบ</th><th class="num">คงเหลือ</th><th class="num">ควรมี</th><th class="num">ขาด</th></tr></thead><tbody>
+        ${low.map((s) => `<tr><td>${esc(s.name)}</td><td class="num ${signCls(s.balance)}">${num(s.balance, 1)} ${esc(s.unit)}</td><td class="num">${num(s.avg_per_day * buffer, 1)}</td><td class="num neg">${num(s.avg_per_day * buffer - s.balance, 1)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="pos">ทุกรายการพอใช้</p>'}
+    </div>`;
+  document.getElementById('month').onchange = (e) => { selectedMonth = e.target.value; dashboard(); };
+}
+
+// ---------- บันทึกรายวัน ----------
+let dailyDate = null;
+async function daily() {
+  dailyDate = dailyDate || todayISO();
+  const [fillings, logs, note, recent] = await Promise.all([
+    q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
+    q(db.from('daily_log').select('*').eq('log_date', dailyDate)),
+    q(db.from('day_notes').select('*').eq('log_date', dailyDate).maybeSingle()),
+    q(db.from('daily_summary').select('*').order('log_date', { ascending: false }).limit(14)),
+  ]);
+  const byF = Object.fromEntries(logs.map((l) => [l.filling_id, l]));
+  app.innerHTML = `
+    <h1>บันทึกการทำและการขาย</h1>
+    <p class="muted small">กรอกจำนวนที่ทำและขายของแต่ละไส้ ถ้าวันนั้นขายราคาพิเศษให้ใส่ราคาต่อชิ้น</p>
+    <div class="card">
+      <div class="form-grid" style="margin-bottom:12px">
+        <label class="field">วันที่<input type="date" id="d" value="${dailyDate}"></label>
+        <label class="field">ข้าวสุกที่หุงจริง (กรัม)<input type="number" id="rice" min="0" value="${note?.rice_cooked_g ?? ''}"></label>
+        <label class="field">หมายเหตุ<input type="text" id="note" value="${esc(note?.note ?? '')}"></label>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>ไส้</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ราคาพิเศษ</th><th class="num">ทิ้ง</th></tr></thead><tbody>
+      ${fillings.map((f) => { const l = byF[f.filling_id] || {}; return `<tr data-f="${f.filling_id}">
+        <td>${esc(f.name)}</td>
+        <td><input type="number" min="0" class="made" value="${l.made ?? ''}"></td>
+        <td><input type="number" min="0" class="sold" value="${l.sold ?? ''}"></td>
+        <td><input type="number" min="0" step="0.01" class="sp" placeholder="${f.sell_price}" value="${l.special_price ?? ''}"></td>
+        <td class="num waste">-</td></tr>`; }).join('')}
+      </tbody><tfoot><tr><th>รวม</th><th class="num" id="tm"></th><th class="num" id="ts"></th><th></th><th class="num" id="tw"></th></tr></tfoot></table></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="save">บันทึก</button><span class="muted small" id="saved"></span></div>
+    </div>
+    <div class="card"><h2>14 วันล่าสุด</h2><div class="table-wrap"><table>
+      <thead><tr><th>วันที่</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ทิ้ง</th><th class="num">รายรับ</th><th class="num">มูลค่าของเสีย</th></tr></thead><tbody>
+      ${recent.map((r) => `<tr><td><a href="#daily" data-date="${r.log_date}">${dateLabel(r.log_date)}</a></td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num ${r.waste ? 'neg' : ''}">${num(r.waste)}</td><td class="num">${baht(r.revenue)}</td><td class="num">${baht(r.waste_value)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีข้อมูล</td></tr>'}
+      </tbody></table></div></div>`;
+
+  const recalc = () => {
+    let tm = 0, ts = 0, tw = 0;
+    app.querySelectorAll('tr[data-f]').forEach((tr) => {
+      const m = +tr.querySelector('.made').value || 0, s = +tr.querySelector('.sold').value || 0;
+      const w = Math.max(m - s, 0); tm += m; ts += s; tw += w;
+      tr.querySelector('.waste').textContent = w || '-';
+      tr.querySelector('.sold').style.borderColor = s > m ? 'var(--bad)' : '';
+    });
+    document.getElementById('tm').textContent = tm; document.getElementById('ts').textContent = ts; document.getElementById('tw').textContent = tw;
+  };
+  app.querySelectorAll('input.made, input.sold').forEach((i) => (i.oninput = recalc));
+  recalc();
+  document.getElementById('d').onchange = (e) => { dailyDate = e.target.value; daily(); };
+  app.querySelectorAll('a[data-date]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); dailyDate = a.dataset.date; daily(); }));
+
+  document.getElementById('save').onclick = async (e) => {
+    const btn = e.target;
+    const rows = [], empty = [];
+    for (const tr of app.querySelectorAll('tr[data-f]')) {
+      const made = tr.querySelector('.made').value, sold = tr.querySelector('.sold').value, sp = tr.querySelector('.sp').value;
+      const fid = Number(tr.dataset.f);
+      if (made === '' && sold === '') { empty.push(fid); continue; }
+      if (Number(sold) > Number(made)) { toast('จำนวนขายมากกว่าจำนวนที่ทำ', true); return; }
+      rows.push({ log_date: dailyDate, filling_id: fid, made: Number(made) || 0, sold: Number(sold) || 0, special_price: sp === '' ? null : Number(sp) });
+    }
+    btn.disabled = true;
+    try {
+      if (rows.length) await q(db.from('daily_log').upsert(rows, { onConflict: 'log_date,filling_id' }));
+      if (empty.length) await q(db.from('daily_log').delete().eq('log_date', dailyDate).in('filling_id', empty));
+      const rice = document.getElementById('rice').value, note = document.getElementById('note').value.trim();
+      if (rice === '' && !note) await q(db.from('day_notes').delete().eq('log_date', dailyDate));
+      else await q(db.from('day_notes').upsert({ log_date: dailyDate, rice_cooked_g: rice === '' ? null : Number(rice), note: note || null }));
+      toast('บันทึกแล้ว');
+      daily();
+    } finally { btn.disabled = false; }
+  };
+}
+
+// ---------- ซื้อเข้า ----------
+async function purchases() {
+  const [ings, list] = await Promise.all([
+    q(db.from('ingredients').select('*').order('sort_order')),
+    q(db.from('purchases').select('*, ingredients(name)').order('purchase_date', { ascending: false }).order('id', { ascending: false }).limit(100)),
+  ]);
+  const ingById = Object.fromEntries(ings.map((i) => [i.id, i]));
+  app.innerHTML = `
+    <h1>บันทึกการซื้อวัตถุดิบ</h1>
+    <p class="muted small">เลือกรายการแล้ว จำนวน หน่วย ราคา และร้านจะเติมให้เองจากหน้า "ตั้งค่า" แก้ทับได้ถ้าบิลจริงต่างไป</p>
+    <div class="card">
+      <div class="form-grid">
+        <label class="field">วันที่<input type="date" id="pd" value="${todayISO()}"></label>
+        <label class="field">รายการ<select id="pi"><option value="">— เลือก —</option>${ings.map((i) => `<option value="${i.id}">${esc(i.name)}</option>`).join('')}</select></label>
+        <label class="field">จำนวน<input type="number" id="pq" min="0" step="any"></label>
+        <label class="field">หน่วย<input type="text" id="pu"></label>
+        <label class="field">ราคาต่อหน่วย (บาท)<input type="number" id="pp" min="0" step="any"></label>
+        <label class="field">ราคารวม (บาท)<input type="number" id="pt" min="0" step="any"></label>
+        <label class="field" style="grid-column: span 2">ร้าน / ใบเสร็จ<input type="text" id="ps"></label>
+        <button class="primary" id="padd">เพิ่มรายการ</button>
+      </div>
+    </div>
+    <div class="card"><h2>รายการล่าสุด</h2><div class="table-wrap"><table>
+      <thead><tr><th>วันที่</th><th>รายการ</th><th class="num">จำนวน</th><th>หน่วย</th><th class="num">ราคารวม</th><th class="num">ราคา/หน่วย</th><th>ร้าน / ใบเสร็จ</th><th></th></tr></thead><tbody>
+      ${list.map((p) => `<tr><td>${dateLabel(p.purchase_date)}</td><td>${esc(p.ingredients?.name)}</td><td class="num">${num(p.qty, 0)}</td><td>${esc(p.unit)}</td><td class="num">${baht(p.total_price)}</td><td class="num">${num(p.unit_price, 4)}</td><td class="small">${esc(p.shop)}</td><td><button class="link" data-del="${p.id}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">ยังไม่มีข้อมูล</td></tr>'}
+      </tbody></table></div></div>`;
+
+  const $ = (id) => document.getElementById(id);
+  const calcTotal = () => { const qv = +$('pq').value, pv = +$('pp').value; if (qv && pv >= 0) $('pt').value = +(qv * pv).toFixed(2); };
+  $('pi').onchange = () => {
+    const i = ingById[$('pi').value];
+    for (const id of ['pq', 'pu', 'pp', 'pt', 'ps']) $(id).classList.toggle('auto', !!i);
+    if (!i) return;
+    $('pq').value = i.pack_qty; $('pu').value = i.unit; $('pp').value = +Number(i.unit_price).toFixed(4); $('ps').value = i.shop ?? '';
+    calcTotal();
+  };
+  $('pq').oninput = calcTotal; $('pp').oninput = calcTotal;
+  $('pt').oninput = () => { const qv = +$('pq').value; if (qv) $('pp').value = +($('pt').value / qv).toFixed(4); };
+  $('padd').onclick = async (e) => {
+    if (!$('pi').value || !$('pd').value) return toast('เลือกวันที่และรายการก่อน', true);
+    if (!(+$('pq').value > 0)) return toast('ใส่จำนวนที่ซื้อ', true);
+    e.target.disabled = true;
+    try {
+      await q(db.from('purchases').insert({
+        purchase_date: $('pd').value, ingredient_id: Number($('pi').value), qty: Number($('pq').value),
+        unit: $('pu').value || null, total_price: Number($('pt').value) || 0, shop: $('ps').value.trim() || null,
+      }));
+      toast('เพิ่มแล้ว'); purchases();
+    } finally { e.target.disabled = false; }
+  };
+  app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('ลบรายการซื้อนี้?')) return;
+    await q(db.from('purchases').delete().eq('id', b.dataset.del)); toast('ลบแล้ว'); purchases();
+  }));
+}
+
+// ---------- สต็อก ----------
+async function stock() {
+  const [rows, set] = await Promise.all([q(db.from('stock_status').select('*').order('sort_order')), getSettings()]);
+  const buffer = set.stock_buffer_days || 7;
+  app.innerHTML = `
+    <h1>สต็อกคงเหลือ</h1>
+    <p class="muted small">คงเหลือ = ยอดยกมา + ซื้อเข้า − ใช้ไป (คิดจากจำนวนที่ทำ × สูตรต่อชิ้น) • ใช้เฉลี่ยต่อวันคิดจากวันที่มีการทำ</p>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>วัตถุดิบ</th><th class="num">ยกมา</th><th class="num">รับเข้า</th><th class="num">ใช้ไป</th><th class="num">คงเหลือ</th><th class="num">ใช้/วัน</th><th class="num">พอใช้ (วัน)</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead><tbody>
+      ${rows.map((s) => {
+        const status = s.balance < 0 ? ['bad', 'ติดลบ — เช็กบิลซื้อ'] : (s.avg_per_day > 0 && s.balance <= s.reorder_point) ? ['bad', 'ควรสั่งเพิ่ม'] : (s.avg_per_day > 0 && s.balance < s.avg_per_day * buffer) ? ['warn', `ไม่ถึง ${buffer} วัน`] : ['ok', s.avg_per_day > 0 ? 'พอ' : 'ยังไม่มีการใช้'];
+        return `<tr><td>${esc(s.name)} <span class="muted small">(${esc(s.unit)})</span></td><td class="num">${num(s.opening_stock, 0)}</td><td class="num">${num(s.received, 0)}</td><td class="num">${num(s.used, 1)}</td><td class="num ${signCls(s.balance)}"><b>${num(s.balance, 1)}</b></td><td class="num">${num(s.avg_per_day, 1)}</td><td class="num">${s.days_left == null ? '-' : num(s.days_left, 1)}</td><td class="num">${num(s.reorder_point, 1)}</td><td><span class="badge ${status[0]}">${status[1]}</span></td></tr>`;
+      }).join('')}
+      </tbody></table></div></div>
+    <p class="muted small">แก้ยอดยกมา ระยะเวลาส่งของ และวันสำรองได้ที่หน้า "ตั้งค่า"</p>`;
+}
+
+// ---------- ตั้งค่า ----------
+async function settings() {
+  const [setRows, ings, fills, recipe] = await Promise.all([
+    q(db.from('settings').select('*').order('key')),
+    q(db.from('ingredients').select('*').order('sort_order')),
+    q(db.from('fillings').select('*').order('sort_order')),
+    q(db.from('recipe_items').select('*')),
+  ]);
+  const rq = (f, i) => recipe.find((r) => r.filling_id === f && r.ingredient_id === i)?.qty_per_piece ?? '';
+  app.innerHTML = `
+    <h1>ตั้งค่า</h1>
+    <div class="card"><h2>ค่าทั่วไป</h2><div class="form-grid">
+      ${setRows.map((s) => `<label class="field">${esc(s.label || s.key)}<input type="number" step="any" data-set="${esc(s.key)}" value="${s.value}"></label>`).join('')}
+      <button class="primary" id="saveSet">บันทึก</button></div></div>
+
+    <div class="card"><h2>วัตถุดิบ (ราคาแพ็กที่ซื้อประจำ)</h2>
+      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "ซื้อเข้า"</p>
+      <div class="table-wrap"><table><thead><tr><th>ชื่อ</th><th>หน่วย</th><th class="num">ปริมาณ/แพ็ก</th><th class="num">ราคา/แพ็ก</th><th class="num">ราคา/หน่วย</th><th>ร้าน</th><th class="num">ยอดยกมา</th><th class="num">ส่งของ (วัน)</th><th class="num">สำรอง (วัน)</th></tr></thead><tbody>
+      ${ings.map((i) => `<tr data-ing="${i.id}"><td><input type="text" class="name" value="${esc(i.name)}"></td><td><input type="text" class="unit" value="${esc(i.unit)}" style="width:70px"></td>
+        <td><input type="number" step="any" class="pack_qty" value="${i.pack_qty}"></td><td><input type="number" step="any" class="pack_price" value="${i.pack_price}"></td>
+        <td class="num">${num(i.unit_price, 4)}</td><td><input type="text" class="shop" value="${esc(i.shop ?? '')}"></td>
+        <td><input type="number" step="any" class="opening_stock" value="${i.opening_stock}"></td><td><input type="number" step="any" class="lead_days" value="${i.lead_days}"></td><td><input type="number" step="any" class="safety_days" value="${i.safety_days}"></td></tr>`).join('')}
+      <tr data-ing="new"><td><input type="text" class="name" placeholder="+ วัตถุดิบใหม่"></td><td><input type="text" class="unit" placeholder="กรัม" style="width:70px"></td><td><input type="number" step="any" class="pack_qty"></td><td><input type="number" step="any" class="pack_price"></td><td></td><td><input type="text" class="shop"></td><td><input type="number" step="any" class="opening_stock"></td><td><input type="number" step="any" class="lead_days"></td><td><input type="number" step="any" class="safety_days"></td></tr>
+      </tbody></table></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="saveIng">บันทึกวัตถุดิบ</button></div></div>
+
+    <div class="card"><h2>ไส้และสูตรต่อชิ้น</h2>
+      <p class="muted small">ปริมาณวัตถุดิบที่ใช้ต่อ 1 ชิ้น (ตามหน่วยของวัตถุดิบ) • ไส้ที่ไม่ติ๊ก "ขายอยู่" จะไม่แสดงในหน้าบันทึก</p>
+      <div class="table-wrap"><table><thead><tr><th>วัตถุดิบ</th>${fills.map((f) => `<th class="num">${esc(f.name)}</th>`).join('')}<th class="num">ไส้ใหม่</th></tr></thead><tbody>
+        <tr><td class="muted">ชื่อไส้</td>${fills.map((f) => `<td><input type="text" data-fname="${f.id}" value="${esc(f.name)}"></td>`).join('')}<td><input type="text" data-fname="new" placeholder="+ ชื่อไส้"></td></tr>
+        <tr><td class="muted">ราคาขาย</td>${fills.map((f) => `<td><input type="number" step="any" data-fprice="${f.id}" value="${f.sell_price}"></td>`).join('')}<td><input type="number" step="any" data-fprice="new" placeholder="25"></td></tr>
+        <tr><td class="muted">ขายอยู่</td>${fills.map((f) => `<td class="num"><input type="checkbox" data-factive="${f.id}" ${f.active ? 'checked' : ''}></td>`).join('')}<td></td></tr>
+        ${ings.map((i) => `<tr><td>${esc(i.name)} <span class="muted small">(${esc(i.unit)})</span></td>${fills.map((f) => `<td><input type="number" step="any" data-r="${f.id}:${i.id}" value="${rq(f.id, i.id)}"></td>`).join('')}<td><input type="number" step="any" data-r="new:${i.id}"></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="saveRecipe">บันทึกสูตร</button></div></div>`;
+
+  document.getElementById('saveSet').onclick = async () => {
+    const rows = [...app.querySelectorAll('[data-set]')].map((i) => ({ key: i.dataset.set, value: Number(i.value) || 0, label: setRows.find((s) => s.key === i.dataset.set)?.label }));
+    await q(db.from('settings').upsert(rows)); toast('บันทึกแล้ว');
+  };
+
+  document.getElementById('saveIng').onclick = async () => {
+    const fields = ['name', 'unit', 'pack_qty', 'pack_price', 'shop', 'opening_stock', 'lead_days', 'safety_days'];
+    const numeric = new Set(['pack_qty', 'pack_price', 'opening_stock', 'lead_days', 'safety_days']);
+    for (const tr of app.querySelectorAll('tr[data-ing]')) {
+      const row = {};
+      for (const f of fields) { const v = tr.querySelector('.' + f).value.trim(); row[f] = numeric.has(f) ? (v === '' ? undefined : Number(v)) : (v || null); }
+      Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+      if (tr.dataset.ing === 'new') {
+        if (!row.name) continue;
+        if (!row.unit) return toast('ใส่หน่วยของวัตถุดิบใหม่', true);
+        await q(db.from('ingredients').insert({ ...row, sort_order: ings.length + 1 }));
+      } else {
+        if (!row.name || !row.unit) return toast('ชื่อและหน่วยห้ามว่าง', true);
+        await q(db.from('ingredients').update(row).eq('id', tr.dataset.ing));
+      }
+    }
+    toast('บันทึกวัตถุดิบแล้ว'); settings();
+  };
+
+  document.getElementById('saveRecipe').onclick = async () => {
+    let newId = null;
+    const newName = app.querySelector('[data-fname="new"]').value.trim();
+    if (newName) {
+      const price = Number(app.querySelector('[data-fprice="new"]').value) || 25;
+      newId = (await q(db.from('fillings').insert({ name: newName, sell_price: price, sort_order: fills.length + 1 }).select().single())).id;
+    }
+    for (const f of fills) {
+      const name = app.querySelector(`[data-fname="${f.id}"]`).value.trim();
+      if (!name) return toast('ชื่อไส้ห้ามว่าง', true);
+      await q(db.from('fillings').update({
+        name, sell_price: Number(app.querySelector(`[data-fprice="${f.id}"]`).value) || 0,
+        active: app.querySelector(`[data-factive="${f.id}"]`).checked,
+      }).eq('id', f.id));
+    }
+    const upserts = [], deletes = [];
+    for (const inp of app.querySelectorAll('[data-r]')) {
+      let [fid, iid] = inp.dataset.r.split(':');
+      if (fid === 'new') { if (!newId) continue; fid = newId; }
+      const v = inp.value.trim();
+      if (v === '' || Number(v) === 0) deletes.push([Number(fid), Number(iid)]);
+      else upserts.push({ filling_id: Number(fid), ingredient_id: Number(iid), qty_per_piece: Number(v) });
+    }
+    if (upserts.length) await q(db.from('recipe_items').upsert(upserts));
+    for (const [fid, iid] of deletes) {
+      if (recipe.some((r) => r.filling_id === fid && r.ingredient_id === iid)) await q(db.from('recipe_items').delete().eq('filling_id', fid).eq('ingredient_id', iid));
+    }
+    toast('บันทึกสูตรแล้ว'); settings();
+  };
+}
