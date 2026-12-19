@@ -29,14 +29,61 @@ const getSettings = async () => Object.fromEntries((await q(db.from('settings').
 
 // ---------- router ----------
 const pages = { dashboard, daily, preorders, purchases, stock, settings };
+let session = null;
 async function route() {
+  if (!session) session = (await db.auth.getSession()).data.session;
+  document.getElementById('nav').hidden = !session;
+  document.getElementById('logout').hidden = !session;
+  if (!session) return login();
+  refreshNewBadge();
   const page = (location.hash.slice(1) || 'dashboard').split('?')[0];
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
   app.innerHTML = '<p class="muted">กำลังโหลด…</p>';
   try { await (pages[page] || dashboard)(); } catch (e) { console.error(e); app.innerHTML = `<div class="card neg">โหลดไม่สำเร็จ: ${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
+db.auth.onAuthStateChange((_e, s) => { const had = !!session; session = s; if (had !== !!s) route(); });
+document.getElementById('logout').onclick = async () => { if (confirm('ออกจากระบบ?')) { await db.auth.signOut(); session = null; route(); } };
 route();
+
+// ---------- ล็อกอินฝั่งร้าน ----------
+function login() {
+  app.innerHTML = `
+    <div class="card" style="max-width:380px;margin:40px auto">
+      <h1 style="margin-top:0">เข้าสู่ระบบร้าน</h1>
+      <p class="muted small">หน้านี้สำหรับเจ้าของร้านเท่านั้น</p>
+      <form id="lf" style="display:flex;flex-direction:column;gap:10px">
+        <label class="field">อีเมล<input type="email" id="le" autocomplete="username" required></label>
+        <label class="field">รหัสผ่าน<input type="password" id="lp" autocomplete="current-password" minlength="8" required></label>
+        <button class="primary" type="submit">เข้าสู่ระบบ</button>
+        <button type="button" id="signup">สร้างบัญชีร้าน (ครั้งแรกเท่านั้น)</button>
+        <div id="lmsg" class="small"></div>
+      </form>
+    </div>`;
+  const msg = (t, bad) => { const m = document.getElementById('lmsg'); m.textContent = t; m.className = 'small ' + (bad ? 'neg' : 'pos'); };
+  const creds = () => ({ email: document.getElementById('le').value.trim(), password: document.getElementById('lp').value });
+  document.getElementById('lf').onsubmit = async (e) => {
+    e.preventDefault();
+    const { data, error } = await db.auth.signInWithPassword(creds());
+    if (error) return msg(/confirm/i.test(error.message) ? 'บัญชียังไม่ได้ยืนยัน' : 'อีเมลหรือรหัสผ่านไม่ถูกต้อง', true);
+    session = data.session; route();
+  };
+  document.getElementById('signup').onclick = async () => {
+    const c = creds();
+    if (!c.email || c.password.length < 8) return msg('ใส่อีเมล และรหัสผ่านอย่างน้อย 8 ตัว', true);
+    const { data, error } = await db.auth.signUp(c);
+    if (error) return msg(/ปิดรับสมัคร|Database error/i.test(error.message) ? 'มีบัญชีร้านแล้ว สร้างเพิ่มไม่ได้' : error.message, true);
+    if (data.session) { session = data.session; return route(); }
+    msg('สร้างบัญชีแล้ว รอยืนยันบัญชีก่อน แล้วค่อยกดเข้าสู่ระบบ');
+  };
+}
+
+// จำนวนออเดอร์ใหม่จากลูกค้าที่ยังไม่ได้เปิดดู
+async function refreshNewBadge() {
+  const { count } = await db.from('preorders').select('id', { count: 'exact', head: true }).eq('seen', false);
+  const a = document.querySelector('#nav a[data-page="preorders"]');
+  if (a) a.innerHTML = 'พรีออเดอร์' + (count ? ` <span class="badge bad">${count} ใหม่</span>` : '');
+}
 
 // ---------- ภาพรวม ----------
 let selectedMonth = null;
@@ -477,7 +524,7 @@ async function preorders() {
         <div class="table-wrap"><table><thead><tr><th>เวลา</th><th>ลูกค้า</th><th>รายการ</th><th class="num">ยอด</th><th class="num">ค้างจ่าย</th><th>สถานะ</th><th></th></tr></thead><tbody>
         ${list.map((o) => { const t = total(o), due = o.paid ? 0 : Math.max(t - Number(o.deposit), 0), [sl, sc] = PO_STATUS[o.status];
           return `<tr${o.status === 'cancelled' ? ' class="muted"' : ''}><td>${esc(o.pickup_time ?? '')}</td>
-          <td>${esc(o.customer)}${o.contact ? `<div class="small muted">${esc(o.contact)}</div>` : ''}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</td>
+          <td>${o.seen ? '' : '<span class="badge bad">ใหม่</span> '}${esc(o.customer)}${o.source === 'customer' ? ' <span class="badge ok">สั่งผ่านเว็บ</span>' : ''}${o.contact ? `<div class="small muted">${esc(o.contact)}</div>` : ''}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</td>
           <td class="small">${o.preorder_items.map((i) => `${esc(fname[i.filling_id] ?? 'ไส้ที่ปิดขาย')} ×${i.qty}`).join('<br>')}</td>
           <td class="num">${baht(t)}</td><td class="num ${due > 0 ? 'neg' : 'pos'}">${due > 0 ? baht(due) : 'ครบ'}</td>
           <td><span class="badge ${sc}">${sl}</span></td>
@@ -485,6 +532,7 @@ async function preorders() {
         </tbody></table></div>`).join('') : '<p class="muted">ยังไม่มีออเดอร์</p>'}
     </div>`;
 
+  if (orders.some((o) => !o.seen)) db.from('preorders').update({ seen: true }).eq('seen', false).then(() => refreshNewBadge());
   const $ = (id) => document.getElementById(id);
   const calc = () => {
     let n = 0, t = 0;

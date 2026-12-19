@@ -88,3 +88,5 @@ button.link { border: none; background: none; color: var(--bad); padding: 4px 6p
 .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
 .legend i, .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
 .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.6; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); white-space: nowrap; z-index: 5; }
+
+[hidden] { display: none !important; }
