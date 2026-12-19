@@ -41,11 +41,12 @@ route();
 // ---------- ภาพรวม ----------
 let selectedMonth = null;
 async function dashboard() {
-  const [pnl, costs, stockRows, logs, set] = await Promise.all([
+  const [pnl, costs, stockRows, logs, days, set] = await Promise.all([
     q(db.from('monthly_pnl').select('*').order('month')),
     q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
     q(db.from('stock_status').select('*').order('sort_order')),
-    q(db.from('daily_log').select('made, sold, filling_id')),
+    q(db.from('daily_log').select('made, sold, filling_id, log_date')),
+    q(db.from('daily_summary').select('*').order('log_date')),
     getSettings(),
   ]);
   const months = new Set(pnl.map((r) => monthKey(r.month)));
@@ -81,6 +82,8 @@ async function dashboard() {
       <div class="kpi"><div class="label">ทำ / ขาย</div><div class="value">${num(m.made)} / ${num(m.sold)}</div><div class="sub">ชิ้น</div></div>
       <div class="kpi"><div class="label">ของเสีย</div><div class="value neg">${num(m.waste)}</div><div class="sub">ชิ้น • มูลค่า ${baht(m.waste_value)} บาท</div></div>
     </div>
+    ${dailyChart(days.filter((d) => monthKey(d.log_date) === selectedMonth))}
+    ${fillingChart(costs, logs.filter((l) => monthKey(l.log_date) === selectedMonth))}
     <div class="two">
       <div class="card">
         <h2>จุดคุ้มทุน</h2>
@@ -105,6 +108,70 @@ async function dashboard() {
       </tbody></table></div>` : '<p class="pos">ทุกรายการพอใช้</p>'}
     </div>`;
   document.getElementById('month').onchange = (e) => { selectedMonth = e.target.value; dashboard(); };
+  bindTips();
+}
+
+// ---------- กราฟ ----------
+const C_SOLD = '#257de0', C_WASTE = '#f47230';
+const niceMax = (v) => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 5, 10]) if (m * p >= v) return m * p; return 10 * p; };
+// สี่เหลี่ยมมุมบนโค้ง 4px ส่วนล่างติดฐาน
+const topRound = (x, y, w, h, r = 4) => { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+const rightRound = (x, y, w, h, r = 4) => { r = Math.min(r, h / 2, w); return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`; };
+const legend = (items) => `<div class="legend">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>`;
+
+function dailyChart(rows) {
+  if (!rows.length) return `<div class="card"><h2>ขายและของเสียรายวัน</h2><p class="muted">ยังไม่มีข้อมูลเดือนนี้</p></div>`;
+  const W = 720, H = 240, L = 36, R = 8, T = 10, B = 26;
+  const max = niceMax(Math.max(...rows.map((r) => r.sold + r.waste)) / 4) * 4;
+  const pw = W - L - R, ph = H - T - B, step = pw / rows.length, bw = Math.max(4, Math.min(28, step * 0.6));
+  const y = (v) => T + ph - (v / max) * ph;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const every = Math.ceil(rows.length / 12);
+  const bars = rows.map((r, i) => {
+    const x = L + i * step + (step - bw) / 2, ys = y(r.sold), hs = T + ph - ys, hw = (r.waste / max) * ph;
+    const tip = `<b>${dateLabel(r.log_date)}</b><br>ทำ ${num(r.made)} ชิ้น<br><i style="background:${C_SOLD}"></i>ขาย ${num(r.sold)} ชิ้น<br><i style="background:${C_WASTE}"></i>ทิ้ง ${num(r.waste)} ชิ้น<br>รายรับ ${baht(r.revenue)} บาท`;
+    const soldPath = r.waste > 0 ? `<rect x="${x}" y="${ys}" width="${bw}" height="${hs}" fill="${C_SOLD}"/>` : (hs > 0 ? `<path d="${topRound(x, ys, bw, hs)}" fill="${C_SOLD}"/>` : '');
+    const wastePath = r.waste > 0 ? `<path d="${topRound(x, ys - hw, bw, Math.max(hw - 2, 1))}" fill="${C_WASTE}"/>` : '';
+    const lbl = i % every === 0 ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" class="ax">${Number(r.log_date.slice(8))}</text>` : '';
+    return `${soldPath}${wastePath}${lbl}<rect x="${L + i * step}" y="${T}" width="${step}" height="${ph}" fill="transparent" class="hit" data-tip="${esc(tip)}"/>`;
+  }).join('');
+  const grid = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="gl"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" class="ax">${num(t)}</text>`).join('');
+  const table = `<details class="small"><summary class="muted">ดูเป็นตาราง</summary><div class="table-wrap"><table><thead><tr><th>วันที่</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ทิ้ง</th><th class="num">รายรับ</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${dateLabel(r.log_date)}</td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num">${num(r.waste)}</td><td class="num">${baht(r.revenue)}</td></tr>`).join('')}</tbody></table></div></details>`;
+  return `<div class="card chart"><div class="row spread"><h2>ขายและของเสียรายวัน (ชิ้น)</h2>${legend([[C_SOLD, 'ขาย'], [C_WASTE, 'ทิ้ง']])}</div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟจำนวนขายและของเสียรายวัน">${grid}${bars}</svg><div class="tip" hidden></div>${table}</div>`;
+}
+
+function fillingChart(costs, logs) {
+  const by = {};
+  for (const l of logs) { by[l.filling_id] ??= { sold: 0, made: 0 }; by[l.filling_id].sold += l.sold; by[l.filling_id].made += l.made; }
+  const rows = costs.map((c) => ({ name: c.name, ...(by[c.filling_id] || { sold: 0, made: 0 }), margin: c.margin_per_piece })).sort((a, b) => b.sold - a.sold);
+  if (!rows.some((r) => r.made)) return '';
+  const W = 720, rowH = 34, L = 110, R = 60, H = rows.length * rowH + 8;
+  const max = Math.max(...rows.map((r) => r.sold)) || 1;
+  const bars = rows.map((r, i) => {
+    const yy = 4 + i * rowH, w = (r.sold / max) * (W - L - R), bh = 18;
+    const tip = `<b>${esc(r.name)}</b><br>ทำ ${num(r.made)} • ขาย ${num(r.sold)} • ทิ้ง ${num(r.made - r.sold)} ชิ้น<br>กำไรขั้นต้นประมาณ ${baht(r.sold * r.margin)} บาท`;
+    return `<text x="${L - 10}" y="${yy + bh / 2 + 5}" text-anchor="end" class="lb">${esc(r.name)}</text>
+      ${w > 0 ? `<path d="${rightRound(L, yy, w, bh)}" fill="${C_SOLD}"/>` : ''}
+      <text x="${L + w + 6}" y="${yy + bh / 2 + 5}" class="lb">${num(r.sold)}</text>
+      <rect x="0" y="${yy - 6}" width="${W}" height="${rowH}" fill="transparent" class="hit" data-tip="${esc(tip)}"/>`;
+  }).join('');
+  return `<div class="card chart"><h2>ขายแยกตามไส้ (ชิ้น)</h2><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟจำนวนขายแยกตามไส้">${bars}</svg><div class="tip" hidden></div></div>`;
+}
+
+function bindTips() {
+  for (const card of app.querySelectorAll('.chart')) {
+    const tip = card.querySelector('.tip');
+    card.querySelectorAll('.hit').forEach((h) => {
+      h.addEventListener('pointerenter', () => { tip.innerHTML = h.dataset.tip; tip.hidden = false; h.classList.add('on'); });
+      h.addEventListener('pointermove', (e) => {
+        const b = card.getBoundingClientRect(); let x = e.clientX - b.left + 14;
+        if (x + tip.offsetWidth > b.width - 8) x = e.clientX - b.left - tip.offsetWidth - 14;
+        tip.style.left = Math.max(8, x) + 'px'; tip.style.top = (e.clientY - b.top + 14) + 'px';
+      });
+      h.addEventListener('pointerleave', () => { tip.hidden = true; h.classList.remove('on'); });
+    });
+  }
 }
 
 // ---------- บันทึกรายวัน ----------

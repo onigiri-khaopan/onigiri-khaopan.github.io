@@ -76,3 +76,15 @@ button.link { border: none; background: none; color: var(--bad); padding: 4px 6p
   main { padding: 12px; }
   .kpi .value { font-size: 20px; }
 }
+
+/* กราฟ */
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; margin-top: 8px; }
+.chart .ax { font-size: 11px; fill: var(--muted); }
+.chart .lb { font-size: 13px; fill: var(--ink); }
+.chart .gl { stroke: var(--line); stroke-width: 1; }
+.chart .hit.on { fill: rgba(0, 0, 0, 0.04); }
+.chart details { margin-top: 8px; }
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.legend i, .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.6; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); white-space: nowrap; z-index: 5; }
