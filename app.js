@@ -53,28 +53,19 @@ function login() {
       <h1 style="margin-top:0">เข้าสู่ระบบร้าน</h1>
       <p class="muted small">หน้านี้สำหรับเจ้าของร้านเท่านั้น</p>
       <form id="lf" style="display:flex;flex-direction:column;gap:10px">
-        <label class="field">อีเมล<input type="email" id="le" autocomplete="username" required></label>
-        <label class="field">รหัสผ่าน<input type="password" id="lp" autocomplete="current-password" minlength="8" required></label>
+        <label class="field">ชื่อผู้ใช้<input type="text" id="le" autocomplete="username" autocapitalize="none" required></label>
+        <label class="field">รหัสผ่าน<input type="password" id="lp" autocomplete="current-password" required></label>
         <button class="primary" type="submit">เข้าสู่ระบบ</button>
-        <button type="button" id="signup">สร้างบัญชีร้าน (ครั้งแรกเท่านั้น)</button>
         <div id="lmsg" class="small"></div>
       </form>
     </div>`;
   const msg = (t, bad) => { const m = document.getElementById('lmsg'); m.textContent = t; m.className = 'small ' + (bad ? 'neg' : 'pos'); };
-  const creds = () => ({ email: document.getElementById('le').value.trim(), password: document.getElementById('lp').value });
+  const creds = () => { const u = document.getElementById('le').value.trim().toLowerCase(); return { email: u.includes('@') ? u : `${u}@khaopan.local`, password: document.getElementById('lp').value }; };
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault();
     const { data, error } = await db.auth.signInWithPassword(creds());
-    if (error) return msg(/confirm/i.test(error.message) ? 'บัญชียังไม่ได้ยืนยัน' : 'อีเมลหรือรหัสผ่านไม่ถูกต้อง', true);
+    if (error) return msg(/confirm/i.test(error.message) ? 'บัญชียังไม่ได้ยืนยัน' : 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', true);
     session = data.session; route();
-  };
-  document.getElementById('signup').onclick = async () => {
-    const c = creds();
-    if (!c.email || c.password.length < 8) return msg('ใส่อีเมล และรหัสผ่านอย่างน้อย 8 ตัว', true);
-    const { data, error } = await db.auth.signUp(c);
-    if (error) return msg(/ปิดรับสมัคร|Database error/i.test(error.message) ? 'มีบัญชีร้านแล้ว สร้างเพิ่มไม่ได้' : error.message, true);
-    if (data.session) { session = data.session; return route(); }
-    msg('สร้างบัญชีแล้ว รอยืนยันบัญชีก่อน แล้วค่อยกดเข้าสู่ระบบ');
   };
 }
 
