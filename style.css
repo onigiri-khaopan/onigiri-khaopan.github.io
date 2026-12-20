@@ -36,7 +36,7 @@ h2 { font-size: 17px; margin: 0 0 12px; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .spread { justify-content: space-between; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
-.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .kpi .label { color: var(--muted); font-size: 13px; }
 .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -55,7 +55,7 @@ input[type=number] { width: 100%; min-width: 70px; text-align: right; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 label.field input, label.field select { color: var(--ink); font-size: 15px; }
-.form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+.form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: end; }
 button { cursor: pointer; background: #fff; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 button.primary:disabled { opacity: .6; cursor: default; }
@@ -72,9 +72,49 @@ button.link { border: none; background: none; color: var(--bad); padding: 4px 6p
 }
 .toast.error { background: var(--bad); }
 .auto { background: #f2f7f3; }
-@media (max-width: 600px) {
+html { -webkit-text-size-adjust: 100%; }
+body { padding-bottom: env(safe-area-inset-bottom); }
+.topbar { padding-top: max(10px, env(safe-area-inset-top)); }
+nav { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+nav::-webkit-scrollbar { display: none; }
+.table-wrap { -webkit-overflow-scrolling: touch; }
+.table-wrap th, .table-wrap td.num, .table-wrap td:first-child { white-space: nowrap; }
+.table-wrap td:first-child, .table-wrap th:first-child { position: sticky; left: 0; background: var(--card); z-index: 1; }
+
+/* แท็บเล็ต */
+@media (max-width: 1024px) {
+  main { padding: 16px; }
+  nav a { padding: 8px 14px; }
+  input, select, button, textarea { min-height: 40px; }
+  button.link { min-height: 0; }
+}
+
+/* มือถือ */
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  .topbar { gap: 6px 10px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); }
+  .brand { font-size: 17px; }
+  nav { order: 3; width: 100%; margin: 0 -12px; padding: 0 12px 2px; width: calc(100% + 24px); }
+  nav a { padding: 8px 14px; font-size: 15px; }
   main { padding: 12px; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 16px; }
+  .card { padding: 12px; margin-bottom: 12px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .kpi { padding: 10px 12px; }
   .kpi .value { font-size: 20px; }
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* ช่องกรอก 16px กัน iPhone ซูมเข้าเองตอนแตะ */
+  input, select, textarea, label.field input, label.field select { font-size: 16px; min-height: 44px; }
+  button { min-height: 44px; padding: 8px 14px; }
+  button.link { min-height: 0; }
+  th, td { padding: 8px 6px; font-size: 14px; }
+  th { font-size: 12px; }
+  td input[type=number] { min-width: 60px; width: 64px; }
+  .toast { bottom: calc(16px + env(safe-area-inset-bottom)); max-width: calc(100% - 24px); text-align: center; }
+}
+@media (max-width: 360px) {
+  .grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* กราฟ */
