@@ -122,7 +122,7 @@ export function renderStockGame(el, data) {
 
   // ---- บทพูดของผู้จัดการ ----
   const lines = [];
-  for (const i of negs) lines.push({ m: 'hungry', t: `${i.name}ติดลบ ${num(Math.abs(i.balance), 0)} ${i.unit} แล้วเมี้ยว! มีบิลซื้อที่ยังไม่ได้บันทึกหรือเปล่า`, act: ['#purchases', 'ไปบันทึกซื้อเข้า'] });
+  for (const i of negs) lines.push({ m: 'hungry', t: `${i.name}ติดลบ ${num(Math.abs(i.balance), 0)} ${i.unit} แล้วเมี้ยว! มีบิลซื้อที่ยังไม่ได้บันทึกหรือเปล่า`, act: ['#purchases', 'ไปหน้า Add Stock'] });
   for (const i of reds) lines.push({ m: 'sigh', t: `เห้อ… ${i.name}เหลือพออีกแค่ ${num(i.days_left, 0)} วันเอง ไปซื้อด่วนเลย`, cart: i.ingredient_id });
   for (const i of yellows) lines.push({ m: 'bored', t: `${i.name}เหลือพอ ${num(i.days_left, 0)} วันแล้วนะ เตรียมใส่ตะกร้าไว้ได้เลย`, cart: i.ingredient_id });
   if (stars === quests.length) lines.push({ m: 'thanks', t: 'ภารกิจวันนี้ครบทุกข้อ ขอบคุณที่ดูแลร้านนะ ♥' });
@@ -293,7 +293,7 @@ async function saveListImage(list, say) {
   g.strokeStyle = '#e9cfa6'; g.setLineDash([12, 10]); g.beginPath(); g.moveTo(pad, y - 20); g.lineTo(W - pad, y - 20); g.stroke(); g.setLineDash([]);
   g.fillStyle = '#3b2a1a'; g.font = `700 44px ${F}`; g.fillText('รวมประมาณ', pad, y + 40);
   g.textAlign = 'right'; g.fillText(`${num(sum)} บาท`, W - pad, y + 40); g.textAlign = 'left';
-  g.fillStyle = '#8a5a2b'; g.font = `400 28px ${F}`; g.fillText('ซื้อแล้วอย่าลืมบันทึกในหน้า "ซื้อเข้า" นะเมี้ยว 🐾', pad, y + 100);
+  g.fillStyle = '#8a5a2b'; g.font = `400 28px ${F}`; g.fillText('ซื้อแล้วอย่าลืมบันทึกในหน้า "Add Stock" นะเมี้ยว 🐾', pad, y + 100);
   const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
   const name = `shopping-list-${d.toISOString().slice(0, 10)}.png`;
   const file = new File([blob], name, { type: 'image/png' });

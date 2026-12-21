@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { renderStockGame, questHTML } from './stock-game.js?v=3';
+import { renderStockGame, questHTML } from './stock-game.js?v=4';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -311,7 +311,7 @@ async function daily() {
   };
 }
 
-// ---------- ซื้อเข้า ----------
+// ---------- Add Stock (ซื้อวัตถุดิบ) ----------
 async function purchases() {
   const [ings, list] = await Promise.all([
     q(db.from('ingredients').select('*').eq('archived', false).order('sort_order')),
@@ -319,7 +319,7 @@ async function purchases() {
   ]);
   const ingById = Object.fromEntries(ings.map((i) => [i.id, i]));
   app.innerHTML = `
-    <h1>บันทึกการซื้อวัตถุดิบ</h1>
+    <h1>Add Stock <span class="muted" style="font-size:15px;font-weight:500">บันทึกการซื้อวัตถุดิบ</span></h1>
     <p class="muted small">เลือกรายการแล้ว จำนวน หน่วย ราคา และร้านจะเติมให้เองจากหน้า "ตั้งค่า" แก้ทับได้ถ้าบิลจริงต่างไป</p>
     <div class="card">
       <div class="form-grid">
@@ -383,7 +383,7 @@ async function stock() {
   const tableEl = renderStockGame(app, { rows, ings, fills, recipe, logs, set, monthProfit, today });
   const buffer = set.stock_buffer_days || 7;
   tableEl.innerHTML = `
-    <p class="muted small">คงเหลือ = ยอดยกมา + ซื้อเข้า − ใช้ไป (คิดจากจำนวนที่ทำ × สูตรต่อชิ้น) • ใช้เฉลี่ยต่อวันคิดจากวันที่มีการทำ</p>
+    <p class="muted small">คงเหลือ = ยอดยกมา + Add Stock − ใช้ไป (คิดจากจำนวนที่ทำ × สูตรต่อชิ้น) • ใช้เฉลี่ยต่อวันคิดจากวันที่มีการทำ</p>
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>วัตถุดิบ</th><th class="num">ยกมา</th><th class="num">รับเข้า</th><th class="num">ใช้ไป</th><th class="num">คงเหลือ</th><th class="num">ใช้/วัน</th><th class="num">พอใช้ (วัน)</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead><tbody>
       ${rows.map((s) => {
@@ -410,7 +410,7 @@ async function settings() {
       <button class="primary" id="saveSet">บันทึก</button></div></div>
 
     <div class="card"><h2>วัตถุดิบ (ราคาแพ็กที่ซื้อประจำ)</h2>
-      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "ซื้อเข้า" • ช่อง "ใช้ต่อข้าวสุก 1 กก." (เช่น น้ำปรุงข้าว 45 มล. ต่อข้าว 1.4 กก. = 32.14) ทำให้สต็อกคิดจากข้าวที่หุงจริงในวันนั้น ส่วนต้นทุนต่อชิ้นยังใช้สูตรต่อชิ้น</p>
+      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "Add Stock" • ช่อง "ใช้ต่อข้าวสุก 1 กก." (เช่น น้ำปรุงข้าว 45 มล. ต่อข้าว 1.4 กก. = 32.14) ทำให้สต็อกคิดจากข้าวที่หุงจริงในวันนั้น ส่วนต้นทุนต่อชิ้นยังใช้สูตรต่อชิ้น</p>
       <div class="table-wrap"><table><thead><tr><th>ชื่อ</th><th>หน่วย</th><th class="num">ปริมาณ/แพ็ก</th><th class="num">ราคา/แพ็ก</th><th class="num">ราคา/หน่วย</th><th>ร้าน</th><th class="num">ยอดยกมา</th><th class="num">ส่งของ (วัน)</th><th class="num">สำรอง (วัน)</th><th class="num" title="ถ้าใส่ วันที่กรอกข้าวที่หุงจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสุก 1 กก.</th><th></th></tr></thead><tbody>
       ${ings.map((i) => `<tr data-ing="${i.id}"><td><input type="text" class="name" value="${esc(i.name)}"></td><td><input type="text" class="unit" value="${esc(i.unit)}" style="width:70px"></td>
         <td><input type="number" step="any" class="pack_qty" value="${i.pack_qty}"></td><td><input type="number" step="any" class="pack_price" value="${i.pack_price}"></td>
