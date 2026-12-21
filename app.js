@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { renderStockGame } from './stock-game.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -365,12 +366,22 @@ async function purchases() {
   }));
 }
 
-// ---------- สต็อก ----------
+// ---------- สต็อก (แบบเกม มีแมวผู้จัดการ ดู stock-game.js) ----------
 async function stock() {
-  const [rows, set] = await Promise.all([q(db.from('stock_status').select('*').eq('archived', false).order('sort_order')), getSettings()]);
+  const [rows, set, ings, fills, recipe, logs, pnl] = await Promise.all([
+    q(db.from('stock_status').select('*').eq('archived', false).order('sort_order')),
+    getSettings(),
+    q(db.from('ingredients').select('id, pack_qty, pack_price, shop').eq('archived', false)),
+    q(db.from('fillings').select('id, name, active, sort_order').eq('archived', false).order('sort_order')),
+    q(db.from('recipe_items').select('*')),
+    q(db.from('daily_log').select('made, sold, log_date')),
+    q(db.from('monthly_pnl').select('month, net_profit')),
+  ]);
+  const today = todayISO();
+  const monthProfit = Number(pnl.find((r) => monthKey(r.month) === monthKey(today))?.net_profit ?? -((set.rent_per_month || 0) + (set.other_fixed_cost || 0)));
+  const tableEl = renderStockGame(app, { rows, ings, fills, recipe, logs, set, monthProfit, today });
   const buffer = set.stock_buffer_days || 7;
-  app.innerHTML = `
-    <h1>สต็อกคงเหลือ</h1>
+  tableEl.innerHTML = `
     <p class="muted small">คงเหลือ = ยอดยกมา + ซื้อเข้า − ใช้ไป (คิดจากจำนวนที่ทำ × สูตรต่อชิ้น) • ใช้เฉลี่ยต่อวันคิดจากวันที่มีการทำ</p>
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>วัตถุดิบ</th><th class="num">ยกมา</th><th class="num">รับเข้า</th><th class="num">ใช้ไป</th><th class="num">คงเหลือ</th><th class="num">ใช้/วัน</th><th class="num">พอใช้ (วัน)</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead><tbody>
