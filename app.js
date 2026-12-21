@@ -232,19 +232,20 @@ async function daily() {
         <label class="field">ข้าวสุกที่หุงจริง (กรัม) <span class="muted small">ใช้คิดน้ำปรุงข้าว</span><input type="number" id="rice" min="0" value="${note?.rice_cooked_g ?? ''}"></label>
         <label class="field">หมายเหตุ<input type="text" id="note" value="${esc(note?.note ?? '')}"></label>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>ไส้</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ราคาพิเศษ</th><th class="num">ทิ้ง</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>ไส้</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ราคาพิเศษ</th><th class="num">ทิ้ง</th><th></th></tr></thead><tbody>
       ${fillings.map((f) => { const l = byF[f.filling_id] || {}; return `<tr data-f="${f.filling_id}">
         <td>${esc(f.name)}</td>
         <td><input type="number" min="0" class="made" value="${l.made ?? ''}"></td>
         <td><input type="number" min="0" class="sold" value="${l.sold ?? ''}"></td>
         <td><input type="number" min="0" step="0.01" class="sp" placeholder="${f.sell_price}" value="${l.special_price ?? ''}"></td>
-        <td class="num waste">-</td></tr>`; }).join('')}
-      </tbody><tfoot><tr><th>รวม</th><th class="num" id="tm"></th><th class="num" id="ts"></th><th></th><th class="num" id="tw"></th></tr></tfoot></table></div>
-      <div class="row" style="margin-top:12px"><button class="primary" id="save">บันทึก</button><span class="muted small" id="saved"></span></div>
+        <td class="num waste">-</td>
+        <td>${byF[f.filling_id] ? `<button class="link" data-del-f="${f.filling_id}" data-name="${esc(f.name)}">ลบ</button>` : ''}</td></tr>`; }).join('')}
+      </tbody><tfoot><tr><th>รวม</th><th class="num" id="tm"></th><th class="num" id="ts"></th><th></th><th class="num" id="tw"></th><th></th></tr></tfoot></table></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="save">บันทึก</button>${logs.length || note ? '<button class="link" id="delday">ลบบันทึกทั้งวันนี้</button>' : ''}<span class="muted small" id="saved"></span></div>
     </div>
     <div class="card"><h2>14 วันล่าสุด</h2><div class="table-wrap"><table>
-      <thead><tr><th>วันที่</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ทิ้ง</th><th class="num">รายรับ</th><th class="num">มูลค่าของเสีย</th></tr></thead><tbody>
-      ${recent.map((r) => `<tr><td><a href="#daily" data-date="${r.log_date}">${dateLabel(r.log_date)}</a></td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num ${r.waste ? 'neg' : ''}">${num(r.waste)}</td><td class="num">${baht(r.revenue)}</td><td class="num">${baht(r.waste_value)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีข้อมูล</td></tr>'}
+      <thead><tr><th>วันที่</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ทิ้ง</th><th class="num">รายรับ</th><th class="num">มูลค่าของเสีย</th><th></th></tr></thead><tbody>
+      ${recent.map((r) => `<tr><td><a href="#daily" data-date="${r.log_date}">${dateLabel(r.log_date)}</a></td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num ${r.waste ? 'neg' : ''}">${num(r.waste)}</td><td class="num">${baht(r.revenue)}</td><td class="num">${baht(r.waste_value)}</td><td><button class="link" data-del-day="${r.log_date}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">ยังไม่มีข้อมูล</td></tr>'}
       </tbody></table></div></div>`;
 
   const recalc = () => {
@@ -261,6 +262,29 @@ async function daily() {
   recalc();
   document.getElementById('d').onchange = (e) => { dailyDate = e.target.value; daily(); };
   app.querySelectorAll('a[data-date]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); dailyDate = a.dataset.date; daily(); }));
+
+  const deleteDay = async (date, btn) => {
+    if (!confirm(`ลบบันทึกทั้งหมดของวันที่ ${dateLabel(date)}?\nทั้งจำนวนทำ/ขายทุกไส้ ข้าวที่หุง และหมายเหตุ จะหายถาวร`)) return;
+    btn.disabled = true;
+    try {
+      await q(db.from('daily_log').delete().eq('log_date', date));
+      await q(db.from('day_notes').delete().eq('log_date', date));
+      toast('ลบแล้ว');
+      daily();
+    } finally { btn.disabled = false; }
+  };
+  app.querySelectorAll('[data-del-day]').forEach((b) => (b.onclick = () => deleteDay(b.dataset.delDay, b)));
+  const delday = document.getElementById('delday');
+  if (delday) delday.onclick = () => deleteDay(dailyDate, delday);
+  app.querySelectorAll('[data-del-f]').forEach((b) => (b.onclick = async () => {
+    if (!confirm(`ลบบันทึกไส้ ${b.dataset.name} ของวันที่ ${dateLabel(dailyDate)}?`)) return;
+    b.disabled = true;
+    try {
+      await q(db.from('daily_log').delete().eq('log_date', dailyDate).eq('filling_id', Number(b.dataset.delF)));
+      toast('ลบแล้ว');
+      daily();
+    } finally { b.disabled = false; }
+  }));
 
   document.getElementById('save').onclick = async (e) => {
     const btn = e.target;
