@@ -305,4 +305,4 @@ async function saveListImage(list, say) {
   say({ m: 'ok', t: 'บันทึกรูปรายการซื้อแล้ว อยู่ในโฟลเดอร์ดาวน์โหลดนะ' });
   return c;
 }
-export { saveListImage as _saveListImage };
+export { saveListImage as _saveListImage, icon, loadCart, saveCart, stockLevel, CAT, FULL_DAYS };

@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { renderStockGame, questHTML } from './stock-game.js?v=4';
+import { renderStockGame, questHTML } from './stock-game.js?v=5';
+import { renderAddStock } from './addstock.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -311,15 +312,35 @@ async function daily() {
   };
 }
 
-// ---------- Add Stock (ซื้อวัตถุดิบ) ----------
+// ---------- Add Stock (ซื้อวัตถุดิบ) — หน้าแบบเกมอยู่ใน addstock.js ----------
 async function purchases() {
+  const today = todayISO();
+  const since = new Date(); since.setDate(since.getDate() - 90);
+  const [ings, rows, recent, set] = await Promise.all([
+    q(db.from('ingredients').select('*').eq('archived', false).order('sort_order')),
+    q(db.from('stock_status').select('*').eq('archived', false)),
+    q(db.from('purchases').select('*, ingredients(name)').gte('purchase_date', since.toISOString().slice(0, 10)).order('purchase_date', { ascending: false }).order('id', { ascending: false }).limit(300)),
+    getSettings(),
+  ]);
+  const mine = recent.filter((p) => monthKey(p.purchase_date) === monthKey(today));
+  renderAddStock(app, {
+    ings, rows, recent, today, buffer: set.stock_buffer_days || 7,
+    monthSpend: mine.reduce((a, p) => a + Number(p.total_price || 0), 0), monthCount: mine.length,
+  }, {
+    insertPurchases: (list) => q(db.from('purchases').insert(list)),
+    deletePurchase: (id) => q(db.from('purchases').delete().eq('id', id)),
+    toast, reload: purchases, legacy: purchasesLegacy,
+  });
+}
+
+// ฟอร์มกับตารางเดิม (อยู่ใน "ดูแบบละเอียด")
+async function purchasesLegacy(root) {
   const [ings, list] = await Promise.all([
     q(db.from('ingredients').select('*').eq('archived', false).order('sort_order')),
     q(db.from('purchases').select('*, ingredients(name)').order('purchase_date', { ascending: false }).order('id', { ascending: false }).limit(100)),
   ]);
   const ingById = Object.fromEntries(ings.map((i) => [i.id, i]));
-  app.innerHTML = `
-    <h1>Add Stock <span class="muted" style="font-size:15px;font-weight:500">บันทึกการซื้อวัตถุดิบ</span></h1>
+  root.innerHTML = `
     <p class="muted small">เลือกรายการแล้ว จำนวน หน่วย ราคา และร้านจะเติมให้เองจากหน้า "ตั้งค่า" แก้ทับได้ถ้าบิลจริงต่างไป</p>
     <div class="card">
       <div class="form-grid">
@@ -361,7 +382,7 @@ async function purchases() {
       toast('เพิ่มแล้ว'); purchases();
     } finally { e.target.disabled = false; }
   };
-  app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+  root.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm('ลบรายการซื้อนี้?')) return;
     await q(db.from('purchases').delete().eq('id', b.dataset.del)); toast('ลบแล้ว'); purchases();
   }));
