@@ -92,7 +92,7 @@ async function dashboard() {
     q(db.from('daily_summary').select('*').order('log_date')),
     getSettings(),
     q(db.from('ingredients').select('id, unit_price').eq('archived', false)),
-    q(db.from('preorders').select('id, pickup_date, status, preorder_items(filling_id, qty)').in('pickup_date', [today, tomorrow])),
+    q(db.from('preorders').select('id, pickup_date, status, source, paid, slip_path, created_at, preorder_items(filling_id, qty)').in('pickup_date', [today, tomorrow])),
   ]);
   const months = new Set(pnl.map((r) => monthKey(r.month)));
   months.add(monthKey(today));
@@ -133,7 +133,7 @@ async function dashboard() {
   const urgent = stockRows.map((s) => ({ ...s, lv: stockLevel(s, buffer) })).filter((s) => ['neg', 'red', 'yellow'].includes(s.lv)).sort((a, b) => ({ neg: 0, red: 1, yellow: 2 })[a.lv] - ({ neg: 0, red: 1, yellow: 2 })[b.lv]);
   const fillName = Object.fromEntries(costs.map((c) => [c.filling_id, c.name]));
   const preDay = (d) => {
-    const os = pre.filter((o) => o.pickup_date === d && o.status !== 'picked' && o.status !== 'cancelled');
+    const os = pre.filter((o) => o.pickup_date === d && o.status !== 'picked' && o.status !== 'cancelled' && countsForPrep(o));
     if (!os.length) return '<span class="muted">ไม่มีออเดอร์</span>';
     const by = {}; for (const o of os) for (const it of o.preorder_items || []) by[it.filling_id] = (by[it.filling_id] || 0) + it.qty;
     const parts = Object.entries(by).map(([f, n]) => `${fillIcon(fillName[f] || '')} ${esc(fillName[f] || '')} ${n}`);
@@ -464,6 +464,16 @@ async function settings() {
 
 
 // ---------- พรีออเดอร์ ----------
+// ออเดอร์จากเว็บต้องจ่ายก่อน: awaiting = รอโอน (30 นาที), expired = ไม่แนบสลิปเกิน 30 นาที, slip = มีสลิปรอเช็ค, paid = เงินเข้าแล้ว
+function payState(o) {
+  if (o.source !== 'customer') return null;
+  if (o.paid) return 'paid';
+  if (o.slip_path) return 'slip';
+  if (o.status === 'cancelled') return 'cancelled';
+  return Date.now() - new Date(o.created_at) > 30 * 60000 ? 'expired' : 'awaiting';
+}
+const countsForPrep = (o) => !['awaiting', 'expired'].includes(payState(o));
+const PAY_BADGE = { paid: ['จ่ายแล้ว ✓', 'ok'], slip: ['มีสลิป รอเช็ค', 'warn'], awaiting: ['รอโอน', 'warn'], expired: ['ไม่จ่าย หมดเวลา', 'bad'] };
 const PO_STATUS = { pending: ['รอทำ', 'warn'], ready: ['ทำเสร็จ รอรับ', 'ok'], picked: ['รับแล้ว', 'ok'], cancelled: ['ยกเลิก', 'bad'] };
 let poShowPast = false, poEditId = null;
 async function preorders() {
@@ -483,7 +493,7 @@ async function preorders() {
   // สรุปยอดที่ต้องเตรียมต่อวัน (เฉพาะที่ยังไม่รับ/ไม่ยกเลิก)
   const prep = {};
   if (!poShowPast) for (const o of orders) {
-    if (o.status === 'picked' || o.status === 'cancelled') continue;
+    if (o.status === 'picked' || o.status === 'cancelled' || !countsForPrep(o)) continue;
     const d = (prep[o.pickup_date] ??= { n: 0, byF: {} });
     for (const i of o.preorder_items) { d.byF[i.filling_id] = (d.byF[i.filling_id] || 0) + i.qty; d.n += i.qty; }
   }
@@ -518,7 +528,7 @@ async function preorders() {
 
     ${prepDates.length ? `<div class="card"><h2>ต้องเตรียม</h2><div class="table-wrap"><table><thead><tr><th>วันรับ</th>${fills.map((f) => `<th class="num">${esc(f.name)}</th>`).join('')}<th class="num">รวม</th><th class="num">ข้าวสุกที่ต้องหุง</th></tr></thead><tbody>
       ${prepDates.map((d) => `<tr><td>${dateLabel(d)}</td>${fills.map((f) => `<td class="num">${num(prep[d].byF[f.id] || 0)}</td>`).join('')}<td class="num"><b>${num(prep[d].n)}</b></td><td class="num">${num(prep[d].n * riceG)} ก.</td></tr>`).join('')}
-      </tbody></table></div><p class="muted small">ข้าวคิดปั้นละ ${num(riceG)} กรัม (แก้ได้ในหน้าตั้งค่า) • นับเฉพาะออเดอร์ที่ยังไม่รับและไม่ยกเลิก</p></div>` : ''}
+      </tbody></table></div><p class="muted small">ข้าวคิดปั้นละ ${num(riceG)} กรัม (แก้ได้ในหน้าตั้งค่า) • นับเฉพาะออเดอร์ที่ยังไม่รับและไม่ยกเลิก • ออเดอร์จากเว็บนับเมื่อแนบสลิปหรือจ่ายแล้ว</p></div>` : ''}
 
     <div class="card">
       <div class="row spread"><h2>${poShowPast ? 'ออเดอร์ที่ผ่านมา' : 'ออเดอร์ตั้งแต่วันนี้'}</h2><button id="poPast">${poShowPast ? 'ดูออเดอร์ที่จะถึง' : 'ดูออเดอร์ที่ผ่านมา'}</button></div>
@@ -527,11 +537,11 @@ async function preorders() {
         <div class="table-wrap"><table><thead><tr><th>เวลา</th><th>ลูกค้า</th><th>รายการ</th><th class="num">ยอด</th><th class="num">ค้างจ่าย</th><th>สถานะ</th><th></th></tr></thead><tbody>
         ${list.map((o) => { const t = total(o), due = o.paid ? 0 : Math.max(t - Number(o.deposit), 0), [sl, sc] = PO_STATUS[o.status];
           return `<tr${o.status === 'cancelled' ? ' class="muted"' : ''}><td>${esc(o.pickup_time ?? '')}</td>
-          <td>${o.seen ? '' : '<span class="badge bad">ใหม่</span> '}${esc(o.customer)}${o.source === 'customer' ? ' <span class="badge ok">สั่งผ่านเว็บ</span>' : ''}${o.contact ? `<div class="small muted">${esc(o.contact)}</div>` : ''}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</td>
+          <td>${o.seen ? '' : '<span class="badge bad">ใหม่</span> '}${esc(o.customer)}${o.source === 'customer' ? ` <span class="badge ok">สั่งผ่านเว็บ</span>${PAY_BADGE[payState(o)] ? ` <span class="badge ${PAY_BADGE[payState(o)][1]}">${PAY_BADGE[payState(o)][0]}</span>` : ''}` : ''}${o.contact ? `<div class="small muted">${esc(o.contact)}</div>` : ''}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</td>
           <td class="small">${o.preorder_items.map((i) => `${esc(fname[i.filling_id] ?? 'ไส้ที่ปิดขาย')} ×${i.qty}`).join('<br>')}</td>
           <td class="num">${baht(t)}</td><td class="num ${due > 0 ? 'neg' : 'pos'}">${due > 0 ? baht(due) : 'ครบ'}</td>
           <td><span class="badge ${sc}">${sl}</span></td>
-          <td class="small" style="white-space:nowrap">${o.status === 'picked' || o.status === 'cancelled' ? '' : `${o.status === 'pending' ? `<button class="link pos" data-po-ready="${o.id}">ทำเสร็จ</button>` : ''}<button class="link pos" data-po-pick="${o.id}">รับแล้ว</button><button class="link" style="color:var(--ink)" data-po-edit="${o.id}">แก้</button><button class="link" data-po-cancel="${o.id}">ยกเลิก</button>`}${o.status === 'cancelled' ? `<button class="link" data-po-del="${o.id}">ลบ</button>` : ''}</td></tr>`; }).join('')}
+          <td class="small" style="white-space:nowrap">${o.slip_path ? `<button class="link" style="color:var(--ink)" data-po-slip="${o.id}">🧾 ดูสลิป</button>` : ''}${payState(o) === 'slip' && o.status !== 'cancelled' ? `<button class="link pos" data-po-paid="${o.id}">✓ เงินเข้าแล้ว</button>` : ''}${o.status === 'picked' || o.status === 'cancelled' ? '' : `${o.status === 'pending' ? `<button class="link pos" data-po-ready="${o.id}">ทำเสร็จ</button>` : ''}<button class="link pos" data-po-pick="${o.id}">รับแล้ว</button><button class="link" style="color:var(--ink)" data-po-edit="${o.id}">แก้</button><button class="link" data-po-cancel="${o.id}">ยกเลิก</button>`}${o.status === 'cancelled' ? `<button class="link" data-po-del="${o.id}">ลบ</button>` : ''}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('') : '<p class="muted">ยังไม่มีออเดอร์</p>'}
     </div>`;
 
@@ -569,6 +579,18 @@ async function preorders() {
 
   const find = (id) => orders.find((o) => o.id === Number(id));
   app.querySelectorAll('[data-po-edit]').forEach((b) => (b.onclick = () => { poEditId = Number(b.dataset.poEdit); preorders().then(() => $('poForm').scrollIntoView({ behavior: 'smooth' })); }));
+  app.querySelectorAll('[data-po-slip]').forEach((b) => (b.onclick = async () => {
+    const w = window.open('', '_blank');
+    const { data, error } = await db.storage.from('slips').createSignedUrl(find(b.dataset.poSlip).slip_path, 600);
+    if (error) { w?.close(); return toast('เปิดสลิปไม่ได้: ' + error.message, true); }
+    if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+  }));
+  app.querySelectorAll('[data-po-paid]').forEach((b) => (b.onclick = async () => {
+    const o = find(b.dataset.poPaid);
+    if (!confirm(`เช็คในแอปธนาคารแล้ว เงิน ${baht(total(o))} บาท จาก ${o.customer} เข้าแล้ว?`)) return;
+    await q(db.from('preorders').update({ paid: true, paid_at: new Date().toISOString() }).eq('id', o.id));
+    toast('ยืนยันการจ่ายแล้ว ลูกค้าจะเห็นในหน้าออเดอร์ของเขา'); preorders();
+  }));
   app.querySelectorAll('[data-po-ready]').forEach((b) => (b.onclick = async () => { await q(db.from('preorders').update({ status: 'ready' }).eq('id', b.dataset.poReady)); preorders(); }));
   app.querySelectorAll('[data-po-cancel]').forEach((b) => (b.onclick = async () => {
     if (!confirm(`ยกเลิกออเดอร์ของ ${find(b.dataset.poCancel).customer}?`)) return;
