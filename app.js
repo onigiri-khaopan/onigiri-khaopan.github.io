@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { renderStockGame, questHTML } from './stock-game.js?v=2';
+import { renderStockGame, questHTML } from './stock-game.js?v=3';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');

@@ -28,7 +28,13 @@ function fillIcon(name) {
   return /ปู/.test(name) ? '🦀' : /กุ้ง|ไข่/.test(name) ? '🍤' : /ไก่/.test(name) ? '🍗' : /ทูน่า|ปลา/.test(name) ? '🐟' : '🍙';
 }
 
-const loadCart = () => { try { return new Set(JSON.parse(localStorage.getItem(CART_KEY) || '[]')); } catch { return new Set(); } };
+// ตะกร้า = Map(ingredient_id -> จำนวนแพ็ก) เก็บในเครื่อง
+const loadCart = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
+    return new Map(v.map((x) => (Array.isArray(x) ? [Number(x[0]), Number(x[1]) || null] : [Number(x), null])));
+  } catch { return new Map(); }
+};
 const saveCart = (c) => localStorage.setItem(CART_KEY, JSON.stringify([...c]));
 
 // ---- ภารกิจวันนี้ / เลเวลร้าน (ใช้ทั้งหน้าภาพรวมและหน้าสต็อก) ----
@@ -127,14 +133,21 @@ export function renderStockGame(el, data) {
   const urgent = lines.length - CAT_IDLE.length;
 
   let cart = loadCart();
-  for (const id of [...cart]) if (!byId[id]) cart.delete(id);
+  for (const [id, n] of [...cart]) if (!byId[id]) cart.delete(id); else if (!n) cart.set(id, null);
 
   const suggest = (i) => {
     const pq = Number(i.ing.pack_qty) || 1;
     const need = i.used ? i.avg_per_day * FULL_DAYS - Math.max(0, i.balance) : pq;
     const packs = Math.max(1, Math.ceil(need / pq));
-    return { packs, pq, cost: packs * (Number(i.ing.pack_price) || 0), shop: i.ing.shop || '' };
+    return { packs, pq, price: Number(i.ing.pack_price) || 0, shop: i.ing.shop || '' };
   };
+  // จำนวนที่เลือกในตะกร้า (ถ้ายังไม่เลือกใช้จำนวนแนะนำ)
+  const pick = (i) => {
+    const s = suggest(i);
+    const packs = cart.get(i.ingredient_id) || s.packs;
+    return { ...s, rec: s.packs, packs, cost: packs * s.price };
+  };
+  const cartList = () => items.filter((i) => cart.has(i.ingredient_id)).map((i) => ({ i, ...pick(i) }));
 
   const card = (i) => {
     const tag = { neg: 'ติดลบ!', red: 'ใกล้หมด', yellow: 'เริ่มน้อย', green: 'เต็มพลัง', idle: 'ยังไม่ใช้' }[i.level];
@@ -151,16 +164,19 @@ export function renderStockGame(el, data) {
   };
 
   const cartHTML = () => {
-    const list = items.filter((i) => cart.has(i.ingredient_id));
+    const list = cartList();
     if (!list.length) return '<p class="muted small" style="margin:0">ยังไม่มีของในตะกร้า กด "ใส่ตะกร้า" ที่การ์ดของที่จะซื้อ</p>';
-    let sum = 0;
-    const rowsH = list.map((i) => {
-      const s = suggest(i); sum += s.cost;
-      return `<div class="sg-cart-row"><span class="sg-emoji sm">${icon(i.name)}</span><div style="flex:1;min-width:0"><b>${esc(i.name)}</b> × ${s.packs} แพ็ก <span class="muted small">(แพ็กละ ${num(s.pq)} ${esc(i.unit)})</span>${s.shop ? `<div class="muted small sg-shop">${esc(s.shop)}</div>` : ''}</div><b>${num(s.cost)} ฿</b><button class="link" data-uncart="${i.ingredient_id}" aria-label="เอาออก">✕</button></div>`;
-    }).join('');
+    const sum = list.reduce((a, x) => a + x.cost, 0);
+    const rowsH = list.map(({ i, packs, pq, cost, rec, shop }) => `<div class="sg-cart-row">
+      <span class="sg-emoji sm">${icon(i.name)}</span>
+      <div style="flex:1;min-width:0"><b>${esc(i.name)}</b> <span class="muted small">(แพ็กละ ${num(pq)} ${esc(i.unit)})</span>
+        <div class="muted small">รวม ${num(packs * pq)} ${esc(i.unit)}${i.used ? ` • พอ ~${num((Math.max(0, i.balance) + packs * pq) / i.avg_per_day, 0)} วัน` : ''} • แนะนำ ${rec} แพ็ก</div>
+        ${shop ? `<div class="muted small sg-shop">${esc(shop)}</div>` : ''}</div>
+      <div class="sg-step"><button data-step="-1" data-id="${i.ingredient_id}" aria-label="ลด">−</button><input type="number" min="1" step="1" inputmode="numeric" value="${packs}" data-qty="${i.ingredient_id}" aria-label="จำนวนแพ็ก"><button data-step="1" data-id="${i.ingredient_id}" aria-label="เพิ่ม">+</button></div>
+      <b class="sg-cost">${num(cost)} ฿</b><button class="link" data-uncart="${i.ingredient_id}" aria-label="เอาออก">✕</button></div>`).join('');
     return `${rowsH}<div class="sg-cart-total"><span>รวมประมาณ</span><b>${num(sum)} บาท</b></div>
-      <p class="muted small" style="margin:4px 0 10px">จำนวนแพ็กคิดให้พอใช้ ${FULL_DAYS} วัน ราคาจากหน้าตั้งค่า</p>
-      <div class="row"><button class="primary" id="sg-copy">📋 คัดลอกรายการซื้อ</button><button id="sg-clear">ล้างตะกร้า</button></div>`;
+      <p class="muted small" style="margin:4px 0 10px">กด − / + เพื่อเลือกจำนวนแพ็กเอง • จำนวนแนะนำคิดให้พอใช้ ${FULL_DAYS} วัน • ราคาจากหน้าตั้งค่า</p>
+      <div class="row"><button class="primary" id="sg-img">🖼️ บันทึกเป็นรูป</button><button id="sg-copy">📋 คัดลอกข้อความ</button><button id="sg-clear">ล้างตะกร้า</button></div>`;
   };
 
   el.innerHTML = `
@@ -217,20 +233,76 @@ export function renderStockGame(el, data) {
     const add = e.target.closest('[data-cart]');
     if (add) {
       const id = Number(add.dataset.cart);
-      if (cart.has(id)) cart.delete(id); else { cart.add(id); say({ m: 'roger', t: `รับทราบ! ใส่${byId[id].name}ลงตะกร้าแล้ว` }); }
+      if (cart.has(id)) cart.delete(id); else { cart.set(id, null); say({ m: 'roger', t: `รับทราบ! ใส่${byId[id].name}ลงตะกร้าแล้ว` }); }
       refreshCart(); return;
     }
     const rm = e.target.closest('[data-uncart]');
     if (rm) { cart.delete(Number(rm.dataset.uncart)); refreshCart(); return; }
+    const st = e.target.closest('[data-step]');
+    if (st) { const id = Number(st.dataset.id); const cur = pick(byId[id]).packs; cart.set(id, Math.max(1, cur + Number(st.dataset.step))); refreshCart(); return; }
+    if (e.target.id === 'sg-img') { saveListImage(cartList(), say); return; }
     if (e.target.id === 'sg-clear') { cart.clear(); refreshCart(); return; }
     if (e.target.id === 'sg-fab') { el.querySelector('#sg-cart').scrollIntoView({ behavior: 'smooth' }); return; }
     if (e.target.id === 'sg-copy') {
-      const list = items.filter((i) => cart.has(i.ingredient_id));
-      let sum = 0;
-      const txt = ['🧺 รายการซื้อของ ข้าวปั้น', ...list.map((i) => { const s = suggest(i); sum += s.cost; return `- ${i.name} × ${s.packs} แพ็ก (~${num(s.cost)} บาท)${s.shop ? ' @ ' + s.shop : ''}`; }), `รวมประมาณ ${num(sum)} บาท`].join('\n');
+      const list = cartList(); const sum = list.reduce((a, x) => a + x.cost, 0);
+      const txt = ['🧺 รายการซื้อของ ข้าวปั้น', ...list.map(({ i, packs, cost, shop }) => `- ${i.name} × ${packs} แพ็ก (~${num(cost)} บาท)${shop ? ' @ ' + shop : ''}`), `รวมประมาณ ${num(sum)} บาท`].join('\n');
       try { await navigator.clipboard.writeText(txt); say({ m: 'ok', t: 'คัดลอกรายการแล้ว เอาไปวางใน LINE ได้เลย' }); }
       catch { say({ m: 'huh', t: 'คัดลอกไม่ได้ ลองกดค้างที่รายการแล้วคัดลอกเองนะ' }); }
     }
   });
+  el.addEventListener('change', (e) => {
+    const q = e.target.closest('[data-qty]');
+    if (q) { cart.set(Number(q.dataset.qty), Math.max(1, Math.round(Number(q.value)) || 1)); refreshCart(); }
+  });
   return el.querySelector('#sg-table');
 }
+
+// ---- บันทึกรายการซื้อเป็นรูป (แยกตามร้าน มีช่องติ๊ก) ----
+async function saveListImage(list, say) {
+  if (!list.length) return;
+  try { await document.fonts.load('700 20px "Noto Sans Thai"'); await document.fonts.load('400 20px "Noto Sans Thai"'); } catch {}
+  const shopName = (s) => (s || 'ร้านอื่น ๆ').replace(/\s*\(.*$/, '').trim() || 'ร้านอื่น ๆ';
+  const groups = new Map();
+  for (const x of list) { const k = shopName(x.shop); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+  const W = 1080, pad = 64, rowH = 104, F = '"Noto Sans Thai", sans-serif';
+  const H = 360 + [...groups.values()].reduce((a, g) => a + 84 + g.length * rowH, 0) + 200;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff6e8'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#3b2a1a'; g.fillRect(0, 0, W, 250);
+  const cat = new Image(); cat.src = CAT('roger');
+  try { await cat.decode(); const h = 220, w = cat.width * h / cat.height; g.drawImage(cat, W - w - 40, 18, w, h); } catch {}
+  g.fillStyle = '#ffd166'; g.font = `700 64px ${F}`; g.fillText('🧺 รายการซื้อของ', pad, 120);
+  g.fillStyle = '#fff'; g.font = `400 32px ${F}`;
+  const d = new Date(); g.fillText(`ข้าวปั้น • ${d.toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`, pad, 185);
+  let y = 320, sum = 0;
+  for (const [shop, xs] of groups) {
+    g.fillStyle = '#e2771b'; g.font = `700 38px ${F}`; g.fillText(`📍 ${shop}`, pad, y); y += 30;
+    for (const x of xs) {
+      sum += x.cost;
+      g.fillStyle = '#fff'; g.strokeStyle = '#3b2a1a'; g.lineWidth = 3;
+      g.beginPath(); g.roundRect(pad, y + 14, W - pad * 2, rowH - 16, 18); g.fill(); g.stroke();
+      g.beginPath(); g.roundRect(pad + 24, y + 36, 44, 44, 10); g.stroke();
+      g.fillStyle = '#3b2a1a'; g.font = `700 36px ${F}`; g.fillText(`${icon(x.i.name)} ${x.i.name}`, pad + 92, y + 66);
+      g.textAlign = 'right'; g.font = `700 36px ${F}`; g.fillText(`× ${x.packs} แพ็ก`, W - pad - 170, y + 66);
+      g.fillStyle = '#7a7468'; g.font = `400 30px ${F}`; g.fillText(`~${num(x.cost)} ฿`, W - pad - 24, y + 66);
+      g.textAlign = 'left'; y += rowH;
+    }
+    y += 54;
+  }
+  g.strokeStyle = '#e9cfa6'; g.setLineDash([12, 10]); g.beginPath(); g.moveTo(pad, y - 20); g.lineTo(W - pad, y - 20); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#3b2a1a'; g.font = `700 44px ${F}`; g.fillText('รวมประมาณ', pad, y + 40);
+  g.textAlign = 'right'; g.fillText(`${num(sum)} บาท`, W - pad, y + 40); g.textAlign = 'left';
+  g.fillStyle = '#8a5a2b'; g.font = `400 28px ${F}`; g.fillText('ซื้อแล้วอย่าลืมบันทึกในหน้า "ซื้อเข้า" นะเมี้ยว 🐾', pad, y + 100);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const name = `shopping-list-${d.toISOString().slice(0, 10)}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    try { await navigator.share({ files: [file], title: 'รายการซื้อของ' }); say({ m: 'ok', t: 'ส่งรูปรายการซื้อแล้ว เก็บไว้ดูตอนไปซื้อของได้เลย' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  say({ m: 'ok', t: 'บันทึกรูปรายการซื้อแล้ว อยู่ในโฟลเดอร์ดาวน์โหลดนะ' });
+  return c;
+}
+export { saveListImage as _saveListImage };
