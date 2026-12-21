@@ -1,5 +1,5 @@
 // หน้า Add Stock แบบเกม: แตะของที่ซื้อมา -> ใส่ใบรับของ -> บันทึกทั้งบิลทีเดียว
-import { icon, loadCart, saveCart, stockLevel, CAT, FULL_DAYS } from './stock-game.js?v=5';
+import { icon, loadCart, saveCart, stockLevel, CAT, FULL_DAYS } from './stock-game.js?v=6';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -17,6 +17,8 @@ const BILL_KEY = 'khaopan-bill';
  * api:  { insertPurchases(rows), deletePurchase(id), toast(msg, isError), reload(), legacy(el) }
  */
 export function renderAddStock(el, data, api) {
+  // วาดลงกล่องใหม่ทุกครั้ง ไม่ให้ตัวดักการกดของหน้าเก่าค้างอยู่ (เคยทำให้บันทึกทับวันอื่น)
+  { const box = document.createElement('div'); el.replaceChildren(box); el = box; }
   const { ings, rows, recent, monthSpend, monthCount, today, buffer } = data;
   const ingById = Object.fromEntries(ings.map((i) => [i.id, i]));
   const rowById = Object.fromEntries(rows.map((r) => [r.ingredient_id, r]));

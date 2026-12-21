@@ -1,5 +1,5 @@
 // หน้าบันทึกรายวันแบบเกม: แถบเลือกวัน สกอร์บอร์ด การ์ดไส้ −/+ กราฟ 14 วัน
-import { CAT } from './stock-game.js?v=5';
+import { CAT } from './stock-game.js?v=6';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -18,6 +18,8 @@ function fillIcon(name) {
  * api:  { save({ rows, emptyIds, rice, note }), deleteDay(date), toast(msg, isError), go(date) }
  */
 export function renderDaily(el, data, api) {
+  // วาดลงกล่องใหม่ทุกครั้ง ไม่ให้ตัวดักการกดของหน้าเก่าค้างอยู่ (เคยทำให้บันทึกทับวันอื่น)
+  { const box = document.createElement('div'); el.replaceChildren(box); el = box; }
   const { date, today, fillings, logs, note, recent } = data;
   const byF = Object.fromEntries(logs.map((l) => [l.filling_id, l]));
   const st = fillings.map((f) => {

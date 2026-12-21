@@ -81,6 +81,8 @@ export function questHTML(input) {
 }
 
 export function renderStockGame(el, data) {
+  // วาดลงกล่องใหม่ทุกครั้ง ไม่ให้ตัวดักการกดของหน้าเก่าค้างอยู่ (เคยทำให้บันทึกทับวันอื่น)
+  { const box = document.createElement('div'); el.replaceChildren(box); el = box; }
   const { rows, ings, fills, recipe, logs, set, monthProfit, today } = data;
   const buffer = set.stock_buffer_days || 7;
   const ingById = Object.fromEntries(ings.map((i) => [i.ingredient_id ?? i.id, i]));
