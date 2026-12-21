@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questHTML } from './stock-game.js?v=5';
 import { renderAddStock } from './addstock.js?v=1';
+import { renderDaily } from './daily.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -215,7 +216,7 @@ function bindTips() {
   }
 }
 
-// ---------- บันทึกรายวัน ----------
+// ---------- บันทึกรายวัน (หน้าแบบเกมอยู่ใน daily.js) ----------
 let dailyDate = null;
 async function daily() {
   dailyDate = dailyDate || todayISO();
@@ -223,93 +224,22 @@ async function daily() {
     q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
     q(db.from('daily_log').select('*').eq('log_date', dailyDate)),
     q(db.from('day_notes').select('*').eq('log_date', dailyDate).maybeSingle()),
-    q(db.from('daily_summary').select('*').order('log_date', { ascending: false }).limit(14)),
+    q(db.from('daily_summary').select('*').order('log_date', { ascending: false }).limit(30)),
   ]);
-  const byF = Object.fromEntries(logs.map((l) => [l.filling_id, l]));
-  app.innerHTML = `
-    <h1>บันทึกการทำและการขาย</h1>
-    <p class="muted small">กรอกจำนวนที่ทำและขายของแต่ละไส้ ถ้าวันนั้นขายราคาพิเศษให้ใส่ราคาต่อชิ้น</p>
-    <div class="card">
-      <div class="form-grid" style="margin-bottom:12px">
-        <label class="field">วันที่<input type="date" id="d" value="${dailyDate}"></label>
-        <label class="field">ข้าวสุกที่หุงจริง (กรัม) <span class="muted small">ใช้คิดน้ำปรุงข้าว</span><input type="number" id="rice" min="0" value="${note?.rice_cooked_g ?? ''}"></label>
-        <label class="field">หมายเหตุ<input type="text" id="note" value="${esc(note?.note ?? '')}"></label>
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>ไส้</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ราคาพิเศษ</th><th class="num">ทิ้ง</th><th></th></tr></thead><tbody>
-      ${fillings.map((f) => { const l = byF[f.filling_id] || {}; return `<tr data-f="${f.filling_id}">
-        <td>${esc(f.name)}</td>
-        <td><input type="number" min="0" class="made" value="${l.made ?? ''}"></td>
-        <td><input type="number" min="0" class="sold" value="${l.sold ?? ''}"></td>
-        <td><input type="number" min="0" step="0.01" class="sp" placeholder="${f.sell_price}" value="${l.special_price ?? ''}"></td>
-        <td class="num waste">-</td>
-        <td>${byF[f.filling_id] ? `<button class="link" data-del-f="${f.filling_id}" data-name="${esc(f.name)}">ลบ</button>` : ''}</td></tr>`; }).join('')}
-      </tbody><tfoot><tr><th>รวม</th><th class="num" id="tm"></th><th class="num" id="ts"></th><th></th><th class="num" id="tw"></th><th></th></tr></tfoot></table></div>
-      <div class="row" style="margin-top:12px"><button class="primary" id="save">บันทึก</button>${logs.length || note ? '<button class="link" id="delday">ลบบันทึกทั้งวันนี้</button>' : ''}<span class="muted small" id="saved"></span></div>
-    </div>
-    <div class="card"><h2>14 วันล่าสุด</h2><div class="table-wrap"><table>
-      <thead><tr><th>วันที่</th><th class="num">ทำ</th><th class="num">ขาย</th><th class="num">ทิ้ง</th><th class="num">รายรับ</th><th class="num">มูลค่าของเสีย</th><th></th></tr></thead><tbody>
-      ${recent.map((r) => `<tr><td><a href="#daily" data-date="${r.log_date}">${dateLabel(r.log_date)}</a></td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num ${r.waste ? 'neg' : ''}">${num(r.waste)}</td><td class="num">${baht(r.revenue)}</td><td class="num">${baht(r.waste_value)}</td><td><button class="link" data-del-day="${r.log_date}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">ยังไม่มีข้อมูล</td></tr>'}
-      </tbody></table></div></div>`;
-
-  const recalc = () => {
-    let tm = 0, ts = 0, tw = 0;
-    app.querySelectorAll('tr[data-f]').forEach((tr) => {
-      const m = +tr.querySelector('.made').value || 0, s = +tr.querySelector('.sold').value || 0;
-      const w = Math.max(m - s, 0); tm += m; ts += s; tw += w;
-      tr.querySelector('.waste').textContent = w || '-';
-      tr.querySelector('.sold').style.borderColor = s > m ? 'var(--bad)' : '';
-    });
-    document.getElementById('tm').textContent = tm; document.getElementById('ts').textContent = ts; document.getElementById('tw').textContent = tw;
-  };
-  app.querySelectorAll('input.made, input.sold').forEach((i) => (i.oninput = recalc));
-  recalc();
-  document.getElementById('d').onchange = (e) => { dailyDate = e.target.value; daily(); };
-  app.querySelectorAll('a[data-date]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); dailyDate = a.dataset.date; daily(); }));
-
-  const deleteDay = async (date, btn) => {
-    if (!confirm(`ลบบันทึกทั้งหมดของวันที่ ${dateLabel(date)}?\nทั้งจำนวนทำ/ขายทุกไส้ ข้าวที่หุง และหมายเหตุ จะหายถาวร`)) return;
-    btn.disabled = true;
-    try {
+  renderDaily(app, { date: dailyDate, today: todayISO(), fillings, logs, note, recent }, {
+    toast,
+    go: (d) => { dailyDate = d; daily(); },
+    deleteDay: async (date) => {
       await q(db.from('daily_log').delete().eq('log_date', date));
       await q(db.from('day_notes').delete().eq('log_date', date));
-      toast('ลบแล้ว');
-      daily();
-    } finally { btn.disabled = false; }
-  };
-  app.querySelectorAll('[data-del-day]').forEach((b) => (b.onclick = () => deleteDay(b.dataset.delDay, b)));
-  const delday = document.getElementById('delday');
-  if (delday) delday.onclick = () => deleteDay(dailyDate, delday);
-  app.querySelectorAll('[data-del-f]').forEach((b) => (b.onclick = async () => {
-    if (!confirm(`ลบบันทึกไส้ ${b.dataset.name} ของวันที่ ${dateLabel(dailyDate)}?`)) return;
-    b.disabled = true;
-    try {
-      await q(db.from('daily_log').delete().eq('log_date', dailyDate).eq('filling_id', Number(b.dataset.delF)));
-      toast('ลบแล้ว');
-      daily();
-    } finally { b.disabled = false; }
-  }));
-
-  document.getElementById('save').onclick = async (e) => {
-    const btn = e.target;
-    const rows = [], empty = [];
-    for (const tr of app.querySelectorAll('tr[data-f]')) {
-      const made = tr.querySelector('.made').value, sold = tr.querySelector('.sold').value, sp = tr.querySelector('.sp').value;
-      const fid = Number(tr.dataset.f);
-      if (made === '' && sold === '') { empty.push(fid); continue; }
-      if (Number(sold) > Number(made)) { toast('จำนวนขายมากกว่าจำนวนที่ทำ', true); return; }
-      rows.push({ log_date: dailyDate, filling_id: fid, made: Number(made) || 0, sold: Number(sold) || 0, special_price: sp === '' ? null : Number(sp) });
-    }
-    btn.disabled = true;
-    try {
+    },
+    save: async ({ rows, emptyIds, rice, note: nt }) => {
       if (rows.length) await q(db.from('daily_log').upsert(rows, { onConflict: 'log_date,filling_id' }));
-      if (empty.length) await q(db.from('daily_log').delete().eq('log_date', dailyDate).in('filling_id', empty));
-      const rice = document.getElementById('rice').value, note = document.getElementById('note').value.trim();
-      if (rice === '' && !note) await q(db.from('day_notes').delete().eq('log_date', dailyDate));
-      else await q(db.from('day_notes').upsert({ log_date: dailyDate, rice_cooked_g: rice === '' ? null : Number(rice), note: note || null }));
-      toast('บันทึกแล้ว');
-      daily();
-    } finally { btn.disabled = false; }
-  };
+      if (emptyIds.length) await q(db.from('daily_log').delete().eq('log_date', dailyDate).in('filling_id', emptyIds));
+      if (rice == null && !nt) await q(db.from('day_notes').delete().eq('log_date', dailyDate));
+      else await q(db.from('day_notes').upsert({ log_date: dailyDate, rice_cooked_g: rice, note: nt }));
+    },
+  });
 }
 
 // ---------- Add Stock (ซื้อวัตถุดิบ) — หน้าแบบเกมอยู่ใน addstock.js ----------
