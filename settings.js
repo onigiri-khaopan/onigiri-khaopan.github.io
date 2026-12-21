@@ -71,12 +71,13 @@ export function renderSettings(el, data, api) {
         <div class="st-fl"><span>สำรองเผื่อ</span><label class="st-inp"><input type="number" step="any" class="safety_days" value="${val(i.safety_days)}"><i>วัน</i></label></div>
         <div class="st-fl"><span title="ถ้าใส่ วันที่กรอกข้าวที่หุงจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสุก 1 กก.</span><label class="st-inp"><input type="number" step="any" class="per_kg_rice" value="${val(i.per_kg_rice)}" placeholder="-"><i class="u">${esc(i.unit ?? '')}</i></label></div>
       </details>
+      <button type="button" class="st-csave" hidden>💾 บันทึก</button>
     </div>`;
   };
   const blankIng = { id: 'new', name: '', shop: '', unit: '', pack_qty: null, pack_price: null, opening_stock: null, lead_days: null, safety_days: null, per_kg_rice: null };
   const ingTab = () => `<p class="muted small">แตะที่ตัวเลขหรือชื่อเพื่อแก้ แล้วกดบันทึกด้านล่าง • ราคาต่อหน่วยใช้คิดต้นทุนต่อลูก และเติมราคาอัตโนมัติในหน้า Add Stock</p>
     <div class="st-g3">${ings.map(ingCard).join('')}${ingCard(blankIng)}<button class="st-add" id="st-add-ing">＋ เพิ่มวัตถุดิบ</button></div>
-    <button class="st-save sticky" id="st-save-ing">💾 บันทึกวัตถุดิบ <span id="st-dirty-ing"></span></button>`;
+    <button class="st-save" id="st-save-ing">💾 บันทึกวัตถุดิบ <span id="st-dirty-ing"></span></button>`;
 
   const fillCard = (f) => {
     const isNew = f.id === 'new';
@@ -107,11 +108,12 @@ export function renderSettings(el, data, api) {
         <div class="st-addr"><span class="muted small">＋ เพิ่มเข้าสูตร:</span>
           ${ings.map((i) => `<button type="button" class="st-chip add" data-addr="${i.id}" ${!isNew && rq(f.id, i.id) != null ? 'hidden' : ''}>${icon(i.name)} ${esc(i.name)}</button>`).join('')}</div>
       </details>
+      <button type="button" class="st-csave" hidden>💾 บันทึก</button>
     </div>`;
   };
   const fillTab = () => `<p class="muted small">ต้นทุนและกำไรคำนวณใหม่ทันทีที่แก้สูตรหรือราคา • ไส้ที่ปิด "ขายอยู่" จะไม่แสดงในหน้าบันทึกรายวัน • ไส้หรือวัตถุดิบที่เคยมีประวัติขาย/ซื้อ จะถูกซ่อนแทนการลบ ตัวเลขย้อนหลังไม่เปลี่ยน</p>
     <div class="st-g3">${fills.map(fillCard).join('')}${fillCard({ id: 'new', name: '', sell_price: 25, active: true })}<button class="st-add" id="st-add-fill">＋ เพิ่มไส้ใหม่</button></div>
-    <button class="st-save sticky" id="st-save-fill">💾 บันทึกไส้และสูตร</button>`;
+    <button class="st-save" id="st-save-fill">💾 บันทึกไส้และสูตร</button>`;
 
   const [mood, line] = CAT_LINES[tab];
   el.innerHTML = `<div class="sg st">
@@ -128,6 +130,10 @@ export function renderSettings(el, data, api) {
   </div>`;
 
   const dirty = new Set();
+  // การ์ดที่แก้แล้วจะมีปุ่มบันทึกของตัวเองโผล่ขึ้นมา (กดแล้วบันทึกทุกการ์ดที่แก้ไว้)
+  el.addEventListener('input', (e) => { const c = e.target.closest('.st-card'); const b = c?.querySelector('.st-csave'); if (b) b.hidden = false; });
+  el.addEventListener('change', (e) => { const c = e.target.closest('.st-card'); const b = c?.querySelector('.st-csave'); if (b) b.hidden = false; });
+  el.addEventListener('click', (e) => { if (e.target.closest('.st-csave')) el.querySelector('#st-save-ing, #st-save-fill')?.click(); });
   const isDirty = () => dirty.size > 0;
   el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {
     if (b.dataset.tab === tab) return;
@@ -212,7 +218,7 @@ export function renderSettings(el, data, api) {
       }));
       card.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
         const row = card.querySelector(`[data-row="${b.dataset.rm}"]`); row.hidden = true; row.querySelector('input').value = '';
-        card.querySelector(`[data-addr="${b.dataset.rm}"]`).hidden = false; dirty.add(card.dataset.fill); recalc(card);
+        card.querySelector(`[data-addr="${b.dataset.rm}"]`).hidden = false; dirty.add(card.dataset.fill); recalc(card); card.querySelector('.st-csave').hidden = false;
       }));
       const d = card.querySelector('.st-recipe');
       d.addEventListener('toggle', () => { const id = Number(card.dataset.fill); if (d.open) openRecipe.add(id); else openRecipe.delete(id); });

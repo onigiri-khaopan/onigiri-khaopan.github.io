@@ -430,3 +430,5 @@ nav::-webkit-scrollbar { display: none; }
 .st-chip.add[hidden] { display: none; }
 .st-fill:has(.st-recipe[open]) .st-chips { display: none; }
 .st-more .st-fl .st-inp i { width: 52px; }
+.st-csave { width: 100%; margin-top: 10px; font-weight: 800; border: 2px solid #3b2a1a; border-radius: 12px; padding: 7px; background: #4caf6a; color: #fff; box-shadow: 0 3px 0 #3b2a1a; cursor: pointer; }
+.st-csave[hidden] { display: none; }
