@@ -6,6 +6,7 @@ const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).
 const smart = (v) => { const n = Number(v); if (!isFinite(n)) return '-'; const a = Math.abs(n); return num(n, a === 0 || n % 1 === 0 ? 0 : a < 0.1 ? 4 : a < 10 ? 2 : 1); };
 const fillIcon = (name) => (/ปู/.test(name) ? '🦀' : /กุ้ง|ไข่/.test(name) ? '🍤' : /ไก่/.test(name) ? '🍗' : /ทูน่า|ปลา/.test(name) ? '🐟' : '🍙');
 const icon = (name) => (/น้ำปรุง|น้ำส้ม/.test(name) ? '🍶' : baseIcon(name));
+const r2 = (v) => (v == null ? '' : +Number(v).toFixed(2));
 const val = (v) => (v == null ? '' : +Number(v).toFixed(4));
 
 // การตั้งค่าร้าน จัดเป็นหมวด (key ที่ไม่อยู่ในนี้จะไปอยู่หมวด "อื่นๆ")
@@ -95,8 +96,16 @@ export function renderSettings(el, data, api) {
       <div class="small"><b>สูตรต่อ 1 ลูก</b></div>
       <div class="st-chips">${items.length ? items.map((i) => `<span class="st-chip">${icon(i.name)} ${esc(i.name)} ${smart(rq(f.id, i.id))} ${esc(i.unit)}</span>`).join('') : '<span class="muted small">ยังไม่มีวัตถุดิบในสูตร</span>'}</div>
       <details class="st-more st-recipe" ${open ? 'open' : ''}><summary>✎ แก้สูตร</summary>
-        <p class="muted small" style="margin:4px 0">ใส่ปริมาณต่อลูก ช่องว่าง = ไม่ใช้</p>
-        ${ings.map((i) => `<div class="st-fl"><span>${icon(i.name)} ${esc(i.name)}</span><label class="st-inp"><input type="number" step="any" inputmode="decimal" data-r="${i.id}" value="${isNew ? '' : val(rq(f.id, i.id))}" placeholder="-"><i>${esc(i.unit)}</i></label></div>`).join('')}
+        <div class="st-rgrid">
+          <span class="h">วัตถุดิบ</span><span class="h num">ต่อ 1 ลูก</span><span class="h">หน่วย</span><span></span>
+          ${ings.map((i) => { const q = isNew ? null : rq(f.id, i.id); return `<div class="st-rrow" data-row="${i.id}" ${q == null ? 'hidden' : ''}>
+            <span class="nm">${icon(i.name)} ${esc(i.name)}</span>
+            <input type="number" step="any" inputmode="decimal" data-r="${i.id}" value="${r2(q)}" placeholder="0">
+            <span class="un">${esc(i.unit)}</span>
+            <button type="button" class="st-x" data-rm="${i.id}" title="เอาออกจากสูตร">✕</button></div>`; }).join('')}
+        </div>
+        <div class="st-addr"><span class="muted small">＋ เพิ่มเข้าสูตร:</span>
+          ${ings.map((i) => `<button type="button" class="st-chip add" data-addr="${i.id}" ${!isNew && rq(f.id, i.id) != null ? 'hidden' : ''}>${icon(i.name)} ${esc(i.name)}</button>`).join('')}</div>
       </details>
     </div>`;
   };
@@ -198,6 +207,13 @@ export function renderSettings(el, data, api) {
     el.querySelectorAll('.st-fill').forEach((card) => {
       card.addEventListener('input', (e) => { dirty.add(card.dataset.fill); if (e.target.matches('[data-r], .fprice')) recalc(card); });
       card.addEventListener('change', (e) => { if (e.target.classList.contains('factive')) { dirty.add(card.dataset.fill); card.classList.toggle('off', !e.target.checked); } });
+      card.querySelectorAll('[data-addr]').forEach((b) => (b.onclick = () => {
+        const row = card.querySelector(`[data-row="${b.dataset.addr}"]`); row.hidden = false; b.hidden = true; row.querySelector('input').focus();
+      }));
+      card.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
+        const row = card.querySelector(`[data-row="${b.dataset.rm}"]`); row.hidden = true; row.querySelector('input').value = '';
+        card.querySelector(`[data-addr="${b.dataset.rm}"]`).hidden = false; dirty.add(card.dataset.fill); recalc(card);
+      }));
       const d = card.querySelector('.st-recipe');
       d.addEventListener('toggle', () => { const id = Number(card.dataset.fill); if (d.open) openRecipe.add(id); else openRecipe.delete(id); });
     });
@@ -227,7 +243,7 @@ export function renderSettings(el, data, api) {
         out.fills.push({ id: fid, name, sell_price: price, active: card.querySelector('.factive').checked });
         for (const [iid, v] of qtys) {
           if (v === '' || Number(v) === 0) { if (rq(fid, iid) != null) out.deletes.push([fid, iid]); }
-          else if (Number(v) !== Number(val(rq(fid, iid)))) out.upserts.push({ filling_id: fid, ingredient_id: iid, qty_per_piece: Number(v) });
+          else if (Number(v) !== Number(r2(rq(fid, iid)))) out.upserts.push({ filling_id: fid, ingredient_id: iid, qty_per_piece: Number(v) });
         }
       }
       const b = ev.currentTarget; b.disabled = true;
