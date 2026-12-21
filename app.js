@@ -3,6 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.js?v=6';
 import { renderAddStock } from './addstock.js?v=2';
 import { renderDaily } from './daily.js?v=2';
+import { renderSettings } from './settings.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -416,132 +417,49 @@ async function stock() {
 }
 
 // ---------- ตั้งค่า ----------
+// ---------- ตั้งค่า — หน้าแบบเกมอยู่ใน settings.js ----------
 async function settings() {
-  const [setRows, ings, fills, recipe] = await Promise.all([
+  const [setRows, ings, fills, costs, recipe] = await Promise.all([
     q(db.from('settings').select('*').order('key')),
     q(db.from('ingredients').select('*').eq('archived', false).order('sort_order')),
     q(db.from('fillings').select('*').eq('archived', false).order('sort_order')),
+    q(db.from('filling_cost').select('*')),
     q(db.from('recipe_items').select('*')),
   ]);
-  const rq = (f, i) => recipe.find((r) => r.filling_id === f && r.ingredient_id === i)?.qty_per_piece ?? '';
-  app.innerHTML = `
-    <h1>ตั้งค่า</h1>
-    <div class="card"><h2>ค่าทั่วไป</h2><div class="form-grid">
-      ${setRows.map((s) => `<label class="field">${esc(s.label || s.key)}<input type="number" step="any" data-set="${esc(s.key)}" value="${s.value}"></label>`).join('')}
-      <button class="primary" id="saveSet">บันทึก</button></div></div>
-
-    <div class="card"><h2>วัตถุดิบ (ราคาแพ็กที่ซื้อประจำ)</h2>
-      <p class="muted small">ใช้คำนวณต้นทุนต่อชิ้น และเติมข้อมูลอัตโนมัติในหน้า "Add Stock" • ช่อง "ใช้ต่อข้าวสุก 1 กก." (เช่น น้ำปรุงข้าว 45 มล. ต่อข้าว 1.4 กก. = 32.14) ทำให้สต็อกคิดจากข้าวที่หุงจริงในวันนั้น ส่วนต้นทุนต่อชิ้นยังใช้สูตรต่อชิ้น</p>
-      <div class="table-wrap"><table><thead><tr><th>ชื่อ</th><th>หน่วย</th><th class="num">ปริมาณ/แพ็ก</th><th class="num">ราคา/แพ็ก</th><th class="num">ราคา/หน่วย</th><th>ร้าน</th><th class="num">ยอดยกมา</th><th class="num">ส่งของ (วัน)</th><th class="num">สำรอง (วัน)</th><th class="num" title="ถ้าใส่ วันที่กรอกข้าวที่หุงจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสุก 1 กก.</th><th></th></tr></thead><tbody>
-      ${ings.map((i) => `<tr data-ing="${i.id}"><td><input type="text" class="name" value="${esc(i.name)}"></td><td><input type="text" class="unit" value="${esc(i.unit)}" style="width:70px"></td>
-        <td><input type="number" step="any" class="pack_qty" value="${i.pack_qty}"></td><td><input type="number" step="any" class="pack_price" value="${i.pack_price}"></td>
-        <td class="num">${num(i.unit_price, 4)}</td><td><input type="text" class="shop" value="${esc(i.shop ?? '')}"></td>
-        <td><input type="number" step="any" class="opening_stock" value="${i.opening_stock}"></td><td><input type="number" step="any" class="lead_days" value="${i.lead_days}"></td><td><input type="number" step="any" class="safety_days" value="${i.safety_days}"></td><td><input type="number" step="any" class="per_kg_rice" value="${i.per_kg_rice == null ? '' : +Number(i.per_kg_rice).toFixed(4)}"></td><td><button class="link" data-del-ing="${i.id}">ลบ</button></td></tr>`).join('')}
-      <tr data-ing="new"><td><input type="text" class="name" placeholder="+ วัตถุดิบใหม่"></td><td><input type="text" class="unit" placeholder="กรัม" style="width:70px"></td><td><input type="number" step="any" class="pack_qty"></td><td><input type="number" step="any" class="pack_price"></td><td></td><td><input type="text" class="shop"></td><td><input type="number" step="any" class="opening_stock"></td><td><input type="number" step="any" class="lead_days"></td><td><input type="number" step="any" class="safety_days"></td><td><input type="number" step="any" class="per_kg_rice"></td><td></td></tr>
-      </tbody></table></div>
-      <div class="row" style="margin-top:12px"><button class="primary" id="saveIng">บันทึกวัตถุดิบ</button></div></div>
-
-    <div class="card"><h2>ไส้และสูตรต่อชิ้น</h2>
-      <p class="muted small">ปริมาณวัตถุดิบที่ใช้ต่อ 1 ชิ้น (ตามหน่วยของวัตถุดิบ) • ไส้ที่ไม่ติ๊ก "ขายอยู่" จะไม่แสดงในหน้าบันทึก</p>
-      <ul class="muted small" style="margin:0 0 10px;padding-left:18px">
-        <li><b>ใส่วัตถุดิบเข้าสูตร</b>: พิมพ์ตัวเลขในช่องของไส้นั้น • <b>เอาออกจากสูตร</b>: ลบตัวเลขให้ช่องว่าง แล้วกด "บันทึกสูตร"</li>
-        <li><b>เพิ่มไส้ใหม่</b>: กรอกชื่อและราคาในคอลัมน์ "ไส้ใหม่" ขวาสุด • <b>ลบไส้</b>: กดปุ่ม "ลบไส้" ใต้ชื่อไส้</li>
-        <li>วัตถุดิบหรือไส้ที่เคยมีประวัติซื้อ/ขาย จะถูกซ่อนแทนการลบ ตัวเลขย้อนหลังจึงไม่เปลี่ยน</li>
-      </ul>
-      <div class="table-wrap"><table><thead><tr><th>วัตถุดิบ</th>${fills.map((f) => `<th class="num">${esc(f.name)}</th>`).join('')}<th class="num">ไส้ใหม่</th></tr></thead><tbody>
-        <tr><td class="muted">ชื่อไส้</td>${fills.map((f) => `<td><input type="text" data-fname="${f.id}" value="${esc(f.name)}"></td>`).join('')}<td><input type="text" data-fname="new" placeholder="+ ชื่อไส้"></td></tr>
-        <tr><td class="muted">ราคาขาย</td>${fills.map((f) => `<td><input type="number" step="any" data-fprice="${f.id}" value="${f.sell_price}"></td>`).join('')}<td><input type="number" step="any" data-fprice="new" placeholder="25"></td></tr>
-        <tr><td></td>${fills.map((f) => `<td class="num"><button class="link" data-del-fill="${f.id}">ลบไส้</button></td>`).join('')}<td></td></tr>
-        <tr><td class="muted">ขายอยู่</td>${fills.map((f) => `<td class="num"><input type="checkbox" data-factive="${f.id}" ${f.active ? 'checked' : ''}></td>`).join('')}<td></td></tr>
-        ${ings.map((i) => `<tr><td>${esc(i.name)} <span class="muted small">(${esc(i.unit)})</span></td>${fills.map((f) => `<td><input type="number" step="any" data-r="${f.id}:${i.id}" value="${rq(f.id, i.id)}"></td>`).join('')}<td><input type="number" step="any" data-r="new:${i.id}"></td></tr>`).join('')}
-      </tbody></table></div>
-      <div class="row" style="margin-top:12px"><button class="primary" id="saveRecipe">บันทึกสูตร</button></div></div>`;
-
-  document.getElementById('saveSet').onclick = async () => {
-    const rows = [...app.querySelectorAll('[data-set]')].map((i) => ({ key: i.dataset.set, value: Number(i.value) || 0, label: setRows.find((s) => s.key === i.dataset.set)?.label }));
-    await q(db.from('settings').upsert(rows)); toast('บันทึกแล้ว');
-  };
-
-  app.querySelectorAll('[data-del-ing]').forEach((b) => (b.onclick = async () => {
-    const ing = ings.find((i) => i.id === Number(b.dataset.delIng));
-    if (!confirm(`ลบวัตถุดิบ "${ing.name}"?\nจะถูกเอาออกจากสูตรของทุกไส้ด้วย`)) return;
-    b.disabled = true;
-    try {
-      // มีประวัติซื้ออ้างอยู่ → ซ่อนแทนลบ และเอาออกจากสูตร
+  renderSettings(app, { setRows, ings, fills, costs, recipe }, {
+    toast, reload: settings,
+    saveSettings: (rows) => q(db.from('settings').upsert(rows)),
+    // มีประวัติซื้ออ้างอยู่ → ซ่อนแทนลบ และเอาออกจากสูตร
+    deleteIngredient: async (ing) => {
       const { error } = await db.from('ingredients').delete().eq('id', ing.id);
       if (error) {
-        if (error.code !== '23503') { toast('ผิดพลาด: ' + error.message, true); return; }
+        if (error.code !== '23503') throw (toast('ผิดพลาด: ' + error.message, true), error);
         await q(db.from('recipe_items').delete().eq('ingredient_id', ing.id));
         await q(db.from('ingredients').update({ archived: true }).eq('id', ing.id));
       }
-      toast('ลบวัตถุดิบแล้ว'); settings();
-    } finally { b.disabled = false; }
-  }));
-
-  app.querySelectorAll('[data-del-fill]').forEach((b) => (b.onclick = async () => {
-    const f = fills.find((x) => x.id === Number(b.dataset.delFill));
-    if (!confirm(`ลบไส้ "${f.name}"?\nจะไม่แสดงในหน้าบันทึกรายวันและหน้าสั่งซื้ออีก`)) return;
-    b.disabled = true;
-    try {
-      // ลบจริงไม่ได้ถ้ามีประวัติขาย/พรีออเดอร์อ้างอยู่ → ซ่อนแทน ตัวเลขย้อนหลังจะได้ไม่หาย
+    },
+    saveIngredient: (id, row, sort) => (id === 'new'
+      ? q(db.from('ingredients').insert({ ...row, sort_order: sort }))
+      : q(db.from('ingredients').update(row).eq('id', id))),
+    // ลบจริงไม่ได้ถ้ามีประวัติขาย/พรีออเดอร์อ้างอยู่ → ซ่อนแทน ตัวเลขย้อนหลังจะได้ไม่หาย
+    deleteFilling: async (f) => {
       const { error } = await db.from('fillings').delete().eq('id', f.id);
       if (error) {
-        if (error.code !== '23503') { toast('ผิดพลาด: ' + error.message, true); return; }
+        if (error.code !== '23503') throw (toast('ผิดพลาด: ' + error.message, true), error);
         await q(db.from('fillings').update({ archived: true, active: false }).eq('id', f.id));
       }
-      toast('ลบไส้แล้ว'); settings();
-    } finally { b.disabled = false; }
-  }));
-
-  document.getElementById('saveIng').onclick = async () => {
-    const fields = ['name', 'unit', 'pack_qty', 'pack_price', 'shop', 'opening_stock', 'lead_days', 'safety_days'];
-    const numeric = new Set(['pack_qty', 'pack_price', 'opening_stock', 'lead_days', 'safety_days']);
-    for (const tr of app.querySelectorAll('tr[data-ing]')) {
-      const row = {};
-      for (const f of fields) { const v = tr.querySelector('.' + f).value.trim(); row[f] = numeric.has(f) ? (v === '' ? undefined : Number(v)) : (v || null); }
-      Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
-      const pkr = tr.querySelector('.per_kg_rice').value.trim(); row.per_kg_rice = pkr === '' ? null : Number(pkr);
-      if (tr.dataset.ing === 'new') {
-        if (!row.name) continue;
-        if (!row.unit) return toast('ใส่หน่วยของวัตถุดิบใหม่', true);
-        await q(db.from('ingredients').insert({ ...row, sort_order: ings.length + 1 }));
-      } else {
-        if (!row.name || !row.unit) return toast('ชื่อและหน่วยห้ามว่าง', true);
-        await q(db.from('ingredients').update(row).eq('id', tr.dataset.ing));
+    },
+    saveFillings: async ({ fills: list, newFill, upserts, deletes }) => {
+      for (const f of list) await q(db.from('fillings').update({ name: f.name, sell_price: f.sell_price, active: f.active }).eq('id', f.id));
+      if (newFill) {
+        const { recipe: items, ...row } = newFill;
+        const id = (await q(db.from('fillings').insert(row).select().single())).id;
+        upserts = upserts.concat(items.map((r) => ({ ...r, filling_id: id })));
       }
-    }
-    toast('บันทึกวัตถุดิบแล้ว'); settings();
-  };
-
-  document.getElementById('saveRecipe').onclick = async () => {
-    let newId = null;
-    const newName = app.querySelector('[data-fname="new"]').value.trim();
-    if (newName) {
-      const price = Number(app.querySelector('[data-fprice="new"]').value) || 25;
-      newId = (await q(db.from('fillings').insert({ name: newName, sell_price: price, sort_order: fills.length + 1 }).select().single())).id;
-    }
-    for (const f of fills) {
-      const name = app.querySelector(`[data-fname="${f.id}"]`).value.trim();
-      if (!name) return toast('ชื่อไส้ห้ามว่าง', true);
-      await q(db.from('fillings').update({
-        name, sell_price: Number(app.querySelector(`[data-fprice="${f.id}"]`).value) || 0,
-        active: app.querySelector(`[data-factive="${f.id}"]`).checked,
-      }).eq('id', f.id));
-    }
-    const upserts = [], deletes = [];
-    for (const inp of app.querySelectorAll('[data-r]')) {
-      let [fid, iid] = inp.dataset.r.split(':');
-      if (fid === 'new') { if (!newId) continue; fid = newId; }
-      const v = inp.value.trim();
-      if (v === '' || Number(v) === 0) deletes.push([Number(fid), Number(iid)]);
-      else upserts.push({ filling_id: Number(fid), ingredient_id: Number(iid), qty_per_piece: Number(v) });
-    }
-    if (upserts.length) await q(db.from('recipe_items').upsert(upserts));
-    for (const [fid, iid] of deletes) {
-      if (recipe.some((r) => r.filling_id === fid && r.ingredient_id === iid)) await q(db.from('recipe_items').delete().eq('filling_id', fid).eq('ingredient_id', iid));
-    }
-    toast('บันทึกสูตรแล้ว'); settings();
-  };
+      if (upserts.length) await q(db.from('recipe_items').upsert(upserts));
+      for (const [fid, iid] of deletes) await q(db.from('recipe_items').delete().eq('filling_id', fid).eq('ingredient_id', iid));
+    },
+  });
 }
 
 
