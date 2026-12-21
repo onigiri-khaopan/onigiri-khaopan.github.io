@@ -81,9 +81,9 @@ nav::-webkit-scrollbar { display: none; }
 .table-wrap th, .table-wrap td.num, .table-wrap td:first-child { white-space: nowrap; }
 .table-wrap td:first-child, .table-wrap th:first-child { position: sticky; left: 0; background: var(--card); z-index: 1; }
 /* ช่องกรอกในตารางให้หดตามคอลัมน์ ตารางจะได้ไม่ล้นจนต้องเลื่อน และตัวเลขยาวไม่ถูกตัด */
-.table-wrap input[type=text] { width: 100%; min-width: 90px; }
-.table-wrap td:first-child input[type=text] { min-width: 140px; }
-.table-wrap input[type=number] { min-width: 76px; padding-left: 6px; padding-right: 6px; }
+.table-wrap input[type=text] { width: 100%; min-width: 80px; }
+.table-wrap td:first-child input[type=text] { min-width: 130px; }
+.table-wrap input[type=number] { min-width: 68px; padding-left: 6px; padding-right: 6px; }
 
 /* แท็บเล็ต */
 @media (max-width: 1024px) {
