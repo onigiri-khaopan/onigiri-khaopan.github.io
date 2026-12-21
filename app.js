@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { renderStockGame } from './stock-game.js?v=1';
+import { renderStockGame, questHTML } from './stock-game.js?v=2';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -121,6 +121,7 @@ async function dashboard() {
       <div class="kpi"><div class="label">ทำ / ขาย</div><div class="value">${num(m.made)} / ${num(m.sold)}</div><div class="sub">ชิ้น</div></div>
       <div class="kpi"><div class="label">ของเสีย</div><div class="value neg">${num(m.waste)}</div><div class="sub">ชิ้น • มูลค่า ${baht(m.waste_value)} บาท</div></div>
     </div>
+    <div style="margin-bottom:16px">${questHTML({ rows: stockRows, logs, set, today: todayISO(), monthProfit: Number(pnl.find((r) => monthKey(r.month) === monthKey(todayISO()))?.net_profit ?? -fixed) })}</div>
     ${dailyChart(days.filter((d) => monthKey(d.log_date) === selectedMonth))}
     ${fillingChart(costs, logs.filter((l) => monthKey(l.log_date) === selectedMonth))}
     <div class="two">

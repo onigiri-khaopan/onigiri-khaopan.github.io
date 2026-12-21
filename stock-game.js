@@ -31,6 +31,49 @@ function fillIcon(name) {
 const loadCart = () => { try { return new Set(JSON.parse(localStorage.getItem(CART_KEY) || '[]')); } catch { return new Set(); } };
 const saveCart = (c) => localStorage.setItem(CART_KEY, JSON.stringify([...c]));
 
+// ---- ภารกิจวันนี้ / เลเวลร้าน (ใช้ทั้งหน้าภาพรวมและหน้าสต็อก) ----
+function stockLevel(s, buffer) {
+  if (s.balance < 0) return 'neg';
+  if (!(s.avg_per_day > 0)) return 'idle';
+  if (s.balance <= s.reorder_point) return 'red';
+  return s.days_left < Math.max(WARN_DAYS, buffer) ? 'yellow' : 'green';
+}
+export function questData({ rows, logs, set, monthProfit, today }) {
+  const buffer = set.stock_buffer_days || 7;
+  const lvls = rows.map((s) => stockLevel(s, buffer));
+  const negN = lvls.filter((l) => l === 'neg').length, redN = lvls.filter((l) => l === 'red').length;
+  const todayLogs = logs.filter((l) => l.log_date === today);
+  const madeToday = todayLogs.reduce((a, l) => a + (l.made || 0), 0);
+  const soldToday = todayLogs.reduce((a, l) => a + (l.sold || 0), 0);
+  const dailyTarget = Math.max(1, Math.ceil((set.target_per_month || 500) / 30));
+  const quests = [
+    { t: `ปั้นวันนี้ให้ได้ ${dailyTarget} ลูก`, done: madeToday >= dailyTarget, p: `${madeToday}/${dailyTarget}` },
+    { t: 'ขายหมดเกลี้ยง ของเสีย 0 ชิ้น', done: madeToday > 0 && soldToday >= madeToday, p: madeToday ? `เสีย ${Math.max(0, madeToday - soldToday)}` : 'ยังไม่ได้บันทึก' },
+    { t: 'ไม่มีของติดลบในสต็อก', done: negN === 0, p: negN ? `${negN} อย่าง` : '' },
+    { t: 'ไม่มีของใกล้หมด (การ์ดแดง)', done: negN + redN === 0, p: negN + redN ? `${negN + redN} อย่าง` : '' },
+  ];
+  const stars = quests.filter((q) => q.done).length;
+  const totalSold = logs.reduce((a, l) => a + (l.sold || 0), 0);
+  const goal = set.profit_goal_per_month || 20000;
+  return { quests, stars, totalSold, lv: Math.floor(totalSold / 100) + 1, xp: totalSold % 100, goal, monthProfit, goalPct: Math.max(0, Math.min(100, (monthProfit / goal) * 100)) };
+}
+export function questHTML(input) {
+  const { quests, stars, totalSold, lv, xp, goal, monthProfit, goalPct } = questData(input);
+  return `<div class="sg"><div class="sg-quest">
+      <div class="sg-level">
+        <div class="sg-lv">Lv.${lv}</div>
+        <div style="flex:1">
+          <div class="row spread small"><span>เลเวลร้าน (ขายรวม ${num(totalSold)} ลูก)</span><span>${xp}/100 XP</span></div>
+          <div class="sg-xp"><span style="width:${xp}%"></span></div>
+          <div class="row spread small" style="margin-top:8px"><span>💰 เป้ากำไรเดือนนี้</span><span>${num(monthProfit)} / ${num(goal)} ฿</span></div>
+          <div class="sg-xp gold"><span style="width:${goalPct}%"></span></div>
+        </div>
+      </div>
+      <div class="sg-quest-head"><b>ภารกิจวันนี้</b><span class="sg-stars">${'★'.repeat(stars)}<span class="off">${'★'.repeat(quests.length - stars)}</span></span></div>
+      ${quests.map((q) => `<div class="sg-q ${q.done ? 'done' : ''}"><span class="sg-check">${q.done ? '✓' : ''}</span><span style="flex:1">${esc(q.t)}</span><span class="muted small">${esc(q.p)}</span></div>`).join('')}
+    </div></div>`;
+}
+
 export function renderStockGame(el, data) {
   const { rows, ings, fills, recipe, logs, set, monthProfit, today } = data;
   const buffer = set.stock_buffer_days || 7;
@@ -39,7 +82,7 @@ export function renderStockGame(el, data) {
   // ---- สถานะของแต่ละอย่าง ----
   const items = rows.map((s) => {
     const used = s.avg_per_day > 0;
-    const level = s.balance < 0 ? 'neg' : !used ? 'idle' : s.balance <= s.reorder_point ? 'red' : (s.days_left < Math.max(WARN_DAYS, buffer)) ? 'yellow' : 'green';
+    const level = stockLevel(s, buffer);
     const pct = s.balance <= 0 ? 0 : !used ? 100 : Math.max(4, Math.min(100, (s.days_left / FULL_DAYS) * 100));
     return { ...s, used, level, pct, ing: ingById[s.ingredient_id] || {} };
   });
@@ -66,25 +109,10 @@ export function renderStockGame(el, data) {
   const total = Math.min(shared, sumFill);
   const firstOut = perFill.filter((f) => f.n === 0);
 
-  // ---- ภารกิจวันนี้ / เลเวล ----
-  const todayLogs = logs.filter((l) => l.log_date === today);
-  const madeToday = todayLogs.reduce((a, l) => a + (l.made || 0), 0);
-  const soldToday = todayLogs.reduce((a, l) => a + (l.sold || 0), 0);
-  const dailyTarget = Math.max(1, Math.ceil((set.target_per_month || 500) / 30));
   const negs = items.filter((i) => i.level === 'neg');
   const reds = items.filter((i) => i.level === 'red');
   const yellows = items.filter((i) => i.level === 'yellow');
-  const quests = [
-    { t: `ปั้นวันนี้ให้ได้ ${dailyTarget} ลูก`, done: madeToday >= dailyTarget, p: `${madeToday}/${dailyTarget}` },
-    { t: 'ขายหมดเกลี้ยง ของเสีย 0 ชิ้น', done: madeToday > 0 && soldToday >= madeToday, p: madeToday ? `เสีย ${Math.max(0, madeToday - soldToday)}` : 'ยังไม่ได้บันทึก' },
-    { t: 'ไม่มีของติดลบในสต็อก', done: negs.length === 0, p: negs.length ? `${negs.length} อย่าง` : '' },
-    { t: 'ไม่มีของใกล้หมด (การ์ดแดง)', done: reds.length === 0 && negs.length === 0, p: (reds.length + negs.length) ? `${reds.length + negs.length} อย่าง` : '' },
-  ];
-  const stars = quests.filter((q) => q.done).length;
-  const totalSold = logs.reduce((a, l) => a + (l.sold || 0), 0);
-  const lv = Math.floor(totalSold / 100) + 1, xp = totalSold % 100;
-  const goal = set.profit_goal_per_month || 20000;
-  const goalPct = Math.max(0, Math.min(100, (monthProfit / goal) * 100));
+  const { quests, stars } = questData({ rows, logs, set, monthProfit, today });
 
   // ---- บทพูดของผู้จัดการ ----
   const lines = [];
@@ -155,19 +183,7 @@ export function renderStockGame(el, data) {
       <div class="sg-coins">${perFill.map((f) => `<div class="sg-coin ${f.n === 0 ? 'zero' : ''}" title="${f.limit ? 'ติดที่ ' + esc(f.limit.name) : ''}"><span class="sg-emoji sm">${fillIcon(f.name)}</span><div><div class="small">${esc(f.name)}</div><b>${num(Math.min(f.n, shared))}</b></div></div>`).join('')}</div>
     </div>
 
-    <div class="sg-quest">
-      <div class="sg-level">
-        <div class="sg-lv">Lv.${lv}</div>
-        <div style="flex:1">
-          <div class="row spread small"><span>เลเวลร้าน (ขายรวม ${num(totalSold)} ลูก)</span><span>${xp}/100 XP</span></div>
-          <div class="sg-xp"><span style="width:${xp}%"></span></div>
-          <div class="row spread small" style="margin-top:8px"><span>💰 เป้ากำไรเดือนนี้</span><span>${num(monthProfit)} / ${num(goal)} ฿</span></div>
-          <div class="sg-xp gold"><span style="width:${goalPct}%"></span></div>
-        </div>
-      </div>
-      <div class="sg-quest-head"><b>ภารกิจวันนี้</b><span class="sg-stars">${'★'.repeat(stars)}<span class="off">${'★'.repeat(quests.length - stars)}</span></span></div>
-      ${quests.map((q) => `<div class="sg-q ${q.done ? 'done' : ''}"><span class="sg-check">${q.done ? '✓' : ''}</span><span style="flex:1">${esc(q.t)}</span><span class="muted small">${esc(q.p)}</span></div>`).join('')}
-    </div>
+    <a class="sg-quest-link" href="#dashboard">⭐ ภารกิจวันนี้ ${stars}/${quests.length} ดาว • ดูเลเวลร้านที่หน้าภาพรวม →</a>
 
     <div class="row spread" style="margin:22px 0 10px"><h2 style="margin:0">🏪 ชั้นวางวัตถุดิบ</h2><span class="muted small">เรียงจากของที่ต้องรีบซื้อ</span></div>
     <div class="sg-shelf">${items.map(card).join('')}</div>

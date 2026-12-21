@@ -220,3 +220,5 @@ nav::-webkit-scrollbar { display: none; }
   .sg-coins { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .sg-cat img, .lv-neg { animation: none !important; } }
+.sg-quest-link { display: block; text-align: center; text-decoration: none; font-weight: 700; color: var(--sg-ink); background: var(--sg-cream); border: 2px dashed #e9cfa6; border-radius: 14px; padding: 8px 12px; }
+.sg:has(> .sg-quest:only-child) { padding-bottom: 0; }
