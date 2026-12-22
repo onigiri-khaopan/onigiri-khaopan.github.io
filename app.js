@@ -541,7 +541,7 @@ async function preorders() {
           <td class="small">${o.preorder_items.map((i) => `${esc(fname[i.filling_id] ?? 'ไส้ที่ปิดขาย')} ×${i.qty}`).join('<br>')}</td>
           <td class="num">${baht(t)}</td><td class="num ${due > 0 ? 'neg' : 'pos'}">${due > 0 ? baht(due) : 'ครบ'}</td>
           <td><span class="badge ${sc}">${sl}</span></td>
-          <td class="small" style="white-space:nowrap">${o.slip_path ? `<button class="link" style="color:var(--ink)" data-po-slip="${o.id}">🧾 ดูสลิป</button>` : ''}${payState(o) === 'slip' && o.status !== 'cancelled' ? `<button class="link pos" data-po-paid="${o.id}">✓ เงินเข้าแล้ว</button>` : ''}${o.status === 'picked' || o.status === 'cancelled' ? '' : `${o.status === 'pending' ? `<button class="link pos" data-po-ready="${o.id}">ทำเสร็จ</button>` : ''}<button class="link pos" data-po-pick="${o.id}">รับแล้ว</button><button class="link" style="color:var(--ink)" data-po-edit="${o.id}">แก้</button><button class="link" data-po-cancel="${o.id}">ยกเลิก</button>`}${o.status === 'cancelled' ? `<button class="link" data-po-del="${o.id}">ลบ</button>` : ''}</td></tr>`; }).join('')}
+          <td class="small" style="white-space:nowrap">${o.slip_path ? `<button class="link" style="color:var(--ink)" data-po-slip="${o.id}">🧾 ดูสลิป</button>` : ''}${payState(o) === 'slip' && o.status !== 'cancelled' ? `<button class="link pos" data-po-paid="${o.id}">✓ เงินเข้าแล้ว</button>` : ''}${o.status === 'picked' || o.status === 'cancelled' ? '' : `${o.status === 'pending' ? `<button class="link pos" data-po-ready="${o.id}">ทำเสร็จ</button>` : ''}<button class="link pos" data-po-pick="${o.id}">รับแล้ว</button><button class="link" style="color:var(--ink)" data-po-edit="${o.id}">แก้</button><button class="link" data-po-cancel="${o.id}">ยกเลิก</button>`}${o.status === 'picked' ? `<button class="link" style="color:var(--ink)" data-po-unpick="${o.id}">↩ ยกเลิกการรับ</button>` : ''}${o.status === 'cancelled' ? `<button class="link pos" data-po-restore="${o.id}">↩ กู้คืน</button><button class="link" data-po-del="${o.id}">ลบ</button>` : ''}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('') : '<p class="muted">ยังไม่มีออเดอร์</p>'}
     </div>`;
 
@@ -599,6 +599,22 @@ async function preorders() {
   app.querySelectorAll('[data-po-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm('ลบออเดอร์นี้ถาวร?')) return;
     await q(db.from('preorders').delete().eq('id', b.dataset.poDel)); preorders();
+  }));
+  app.querySelectorAll('[data-po-restore]').forEach((b) => (b.onclick = async () => {
+    await q(db.from('preorders').update({ status: 'pending' }).eq('id', b.dataset.poRestore)); toast('กู้คืนออเดอร์แล้ว'); preorders();
+  }));
+  app.querySelectorAll('[data-po-unpick]').forEach((b) => (b.onclick = async () => {
+    const o = find(b.dataset.poUnpick);
+    if (!confirm(`ยกเลิกการรับของ ${o.customer}?\nยอด ${pieces(o)} ชิ้น จะถูกหักออกจากบันทึกวันที่ ${dateLabel(o.pickup_date)} แล้วออเดอร์จะกลับไปเป็น "ทำเสร็จ รอรับ" แก้ไขได้อีกครั้ง`)) return;
+    // กันกดซ้ำ: ย้อนเฉพาะถ้ายังบันทึกอยู่
+    const upd = await q(db.from('preorders').update({ status: 'ready', logged: false }).eq('id', o.id).eq('logged', true).select());
+    if (!upd.length) { toast('ออเดอร์นี้ยกเลิกการรับไปแล้ว'); return preorders(); }
+    const existing = await q(db.from('daily_log').select('*').eq('log_date', o.pickup_date));
+    const ex = Object.fromEntries(existing.map((l) => [l.filling_id, l]));
+    const rows = o.preorder_items.filter((i) => ex[i.filling_id]).map((i) => ({ log_date: o.pickup_date, filling_id: i.filling_id,
+      made: Math.max((ex[i.filling_id].made || 0) - i.qty, 0), sold: Math.max((ex[i.filling_id].sold || 0) - i.qty, 0), special_price: ex[i.filling_id].special_price ?? null }));
+    if (rows.length) await q(db.from('daily_log').upsert(rows, { onConflict: 'log_date,filling_id' }));
+    toast('ยกเลิกการรับแล้ว หักยอดออกจากบันทึกแล้ว'); preorders();
   }));
   app.querySelectorAll('[data-po-pick]').forEach((b) => (b.onclick = async () => {
     const o = find(b.dataset.poPick);
