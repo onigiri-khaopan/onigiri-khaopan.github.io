@@ -16,10 +16,11 @@ export function payState(o) {
   if (o.paid) return 'paid';
   if (o.slip_path) return 'slip';
   if (o.status === 'cancelled') return o.auto_cancelled ? 'expired' : 'cancelled';
+  if (o.pay_later) return 'cash';
   return Date.now() - new Date(o.created_at) > 30 * 60000 ? 'expired' : 'awaiting';
 }
 export const countsForPrep = (o) => !['awaiting', 'expired'].includes(payState(o));
-const PAY_TAG = { paid: ['จ่ายแล้ว ✓', 'ok'], slip: ['มีสลิป รอเช็ค', 'warn'], awaiting: ['รอโอน', 'warn'], expired: ['หมดเวลาโอน', 'bad'] };
+const PAY_TAG = { paid: ['จ่ายแล้ว ✓', 'ok'], slip: ['มีสลิป รอเช็ค', 'warn'], awaiting: ['รอโอน', 'warn'], expired: ['หมดเวลาโอน', 'bad'], cash: ['จ่ายสดตอนรับ', 'warn'] };
 const unpaidWeb = (o) => o.status === 'pending' && ['awaiting', 'expired'].includes(payState(o));
 
 // สถานะของหน้า (อยู่ข้ามการวาดใหม่)
@@ -105,7 +106,7 @@ export function renderPreorders(el, data, api) {
     else if (o.status === 'picked') acts += sm('unpick', '↩ ยกเลิกการรับ');
     else {
       const unpaid = ps === 'awaiting' || ps === 'expired';
-      if (unpaid) acts += `<div class="wait">${ps === 'expired' ? '⌛ ลูกค้าไม่แนบสลิปภายใน 30 นาที กำลังยกเลิกให้เอง' : '⏳ รอลูกค้าโอนเงิน ยังไม่ต้องทำ'}</div>` + sm('paid', '✓ เงินเข้าแล้ว (ส่งสลิปทาง LINE)', 'ok');
+      if (unpaid) acts += `<div class="wait">${ps === 'expired' ? '⌛ ลูกค้าไม่แนบสลิปภายใน 30 นาที กำลังยกเลิกให้เอง' : '⏳ รอลูกค้าโอนเงิน ยังไม่ต้องทำ'}</div>` + sm('paid', '✓ จ่ายแล้ว (สลิปทาง LINE/เงินสด)', 'ok') + sm('cash', '💵 รับออเดอร์ จ่ายสดตอนรับ', 'ok');
       if (ps === 'slip') acts += go('paid', '✓ เงินเข้าแล้ว');
       if (o.status === 'pending') acts += ps === 'slip' || unpaid ? sm('ready', '🍙 ทำเสร็จ') + sm('pick', '🎉 รับแล้ว') : go('ready', '🍙 ทำเสร็จ', 'o') + sm('pick', '🎉 รับแล้ว');
       else acts += ps === 'slip' || unpaid ? sm('pick', '🎉 รับแล้ว') : go('pick', '🎉 ลูกค้ารับแล้ว');
@@ -204,13 +205,14 @@ export function renderPreorders(el, data, api) {
     const o = find(b.dataset.id), act = b.dataset.act;
     if (act === 'edit') { S.form = true; S.editId = o.id; renderPreorders(root, data, api); root.querySelector('#po-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (act === 'slip') return api.slip(o);
-    if (act === 'paid' && !confirm(`เช็คในแอปธนาคารแล้ว เงิน ${money(total(o))} บาท จาก ${o.customer} เข้าแล้ว?`)) return;
+    if (act === 'paid' && !confirm(`ได้รับเงิน ${money(total(o))} บาท จาก ${o.customer} แล้ว? (เช็คแอปธนาคาร หรือรับเงินสดแล้ว)`)) return;
+    if (act === 'cash' && !confirm(`รับออเดอร์ของ ${o.customer} ให้จ่ายเงินสด ${money(total(o))} บาท ตอนมารับ?\nออเดอร์จะย้ายไปช่องรอทำ และไม่ถูกยกเลิกอัตโนมัติ`)) return;
     if (act === 'cancel' && !confirm(`ยกเลิกออเดอร์ของ ${o.customer}?`)) return;
     if (act === 'del' && !confirm('ลบออเดอร์นี้ถาวร?')) return;
     if (act === 'pick' && !confirm(`${o.customer} รับของแล้ว?\nยอด ${pieces(o)} ชิ้น จะบวกเข้าบันทึกวันที่ ${dLong(o.pickup_date)} ทั้งช่องทำและขาย`)) return;
     if (act === 'unpick' && !confirm(`ยกเลิกการรับของ ${o.customer}?\nยอด ${pieces(o)} ชิ้น จะถูกหักออกจากบันทึกวันที่ ${dLong(o.pickup_date)} แล้วออเดอร์จะกลับไปเป็น "ทำเสร็จ รอรับ" แก้ไขได้อีกครั้ง`)) return;
     b.disabled = true;
-    try { await api[{ paid: 'markPaid', ready: 'ready', pick: 'pick', unpick: 'unpick', cancel: 'cancel', restore: 'restore', del: 'del' }[act]](o); }
+    try { await api[{ paid: 'markPaid', cash: 'payLater', ready: 'ready', pick: 'pick', unpick: 'unpick', cancel: 'cancel', restore: 'restore', del: 'del' }[act]](o); }
     finally { b.disabled = false; }
   }));
 

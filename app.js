@@ -4,7 +4,7 @@ import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.
 import { renderAddStock } from './addstock.js?v=2';
 import { renderDaily } from './daily.js?v=2';
 import { renderSettings } from './settings.js?v=3';
-import { renderPreorders, payState, countsForPrep } from './preorders.js?v=2';
+import { renderPreorders, payState, countsForPrep } from './preorders.js?v=3';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -504,6 +504,7 @@ async function preorders() {
       await q(db.from('preorders').update({ paid: true, paid_at: new Date().toISOString() }).eq('id', o.id));
       toast('ยืนยันการจ่ายแล้ว ลูกค้าจะเห็นในหน้าออเดอร์ของเขา'); reload();
     },
+    payLater: async (o) => { await q(db.from('preorders').update({ pay_later: true }).eq('id', o.id)); toast('รับออเดอร์แล้ว จ่ายสดตอนมารับ'); reload(); },
     ready: async (o) => { await q(db.from('preorders').update({ status: 'ready' }).eq('id', o.id)); reload(); },
     cancel: async (o) => { await q(db.from('preorders').update({ status: 'cancelled' }).eq('id', o.id)); reload(); },
     del: async (o) => { await q(db.from('preorders').delete().eq('id', o.id)); reload(); },
