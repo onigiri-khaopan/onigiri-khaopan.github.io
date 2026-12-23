@@ -17,11 +17,12 @@ export function payState(o) {
   if (o.slip_path) return 'slip';
   if (o.status === 'cancelled') return o.auto_cancelled ? 'expired' : 'cancelled';
   if (o.pay_later) return 'cash';
+  if (o.pay_method === 'cash') return 'cash_wait';
   return Date.now() - new Date(o.created_at) > 30 * 60000 ? 'expired' : 'awaiting';
 }
-export const countsForPrep = (o) => !['awaiting', 'expired'].includes(payState(o));
-const PAY_TAG = { paid: ['จ่ายแล้ว ✓', 'ok'], slip: ['มีสลิป รอเช็ค', 'warn'], awaiting: ['รอโอน', 'warn'], expired: ['หมดเวลาโอน', 'bad'], cash: ['จ่ายสดตอนรับ', 'warn'] };
-const unpaidWeb = (o) => o.status === 'pending' && ['awaiting', 'expired'].includes(payState(o));
+export const countsForPrep = (o) => !['awaiting', 'expired', 'cash_wait'].includes(payState(o));
+const PAY_TAG = { paid: ['จ่ายแล้ว ✓', 'ok'], slip: ['มีสลิป รอเช็ค', 'warn'], awaiting: ['รอโอน', 'warn'], expired: ['หมดเวลาโอน', 'bad'], cash: ['จ่ายสดตอนรับ', 'warn'], cash_wait: ['จ่ายสด รอยืนยัน', 'warn'] };
+const unpaidWeb = (o) => o.status === 'pending' && ['awaiting', 'expired', 'cash_wait'].includes(payState(o));
 
 // สถานะของหน้า (อยู่ข้ามการวาดใหม่)
 const S = { view: 'up', day: null, form: false, editId: null };
@@ -53,7 +54,7 @@ export function renderPreorders(el, data, api) {
     const ps = payState(o);
     if (ps === 'expired') continue;
     const d = (prep[o.pickup_date] ??= { n: 0, byF: {}, w: 0, wByF: {} });
-    const wait = ps === 'awaiting';
+    const wait = ps === 'awaiting' || ps === 'cash_wait';
     for (const i of o.preorder_items) {
       if (wait) { d.wByF[i.filling_id] = (d.wByF[i.filling_id] || 0) + i.qty; d.w += i.qty; }
       else { d.byF[i.filling_id] = (d.byF[i.filling_id] || 0) + i.qty; d.n += i.qty; }
@@ -69,7 +70,8 @@ export function renderPreorders(el, data, api) {
   const slips = orders.filter((o) => payState(o) === 'slip' && o.status !== 'cancelled').length;
   const todayLeft = prep[today]?.n || 0;
   const waits = orders.filter((o) => unpaidWeb(o) && payState(o) === 'awaiting').length;
-  const [mood, line] = slips ? ['peek', `มีสลิปรอเช็ค ${slips} อัน ไปดูเงินเข้าในแอปธนาคารก่อนนะเมี้ยว`]
+  const cashW = orders.filter((o) => unpaidWeb(o) && payState(o) === 'cash_wait').length;
+  const [mood, line] = cashW ? ['huh', `มีลูกค้าขอจ่ายเงินสดตอนรับ ${cashW} ออเดอร์ กดรับหรือยกเลิกได้เลยเมี้ยว`] : slips ? ['peek', `มีสลิปรอเช็ค ${slips} อัน ไปดูเงินเข้าในแอปธนาคารก่อนนะเมี้ยว`]
     : fresh ? ['huh', `มีออเดอร์ใหม่ ${fresh} อัน! มาดูกันว่าใครสั่งอะไร`]
     : waits ? ['peek', `มีออเดอร์รอลูกค้าโอน ${waits} อัน ยังไม่ต้องทำนะ รอสลิปก่อน`]
     : todayLeft ? ['roger', `วันนี้ต้องปั้นพรีออเดอร์ ${num(todayLeft)} ลูก สู้ๆ เมี้ยว`]
@@ -84,12 +86,12 @@ export function renderPreorders(el, data, api) {
     const ids = new Set([...Object.keys(p.byF), ...Object.keys(p.wByF)].map(Number));
     const shown = fills.filter((f) => ids.has(f.id) || !ids.size);
     const extra = [...ids].filter((id) => !fById[id]);
-    const w = (n) => (n ? `<small class="po-w">+ รอโอน ${num(n)}</small>` : '');
+    const w = (n) => (n ? `<small class="po-w">+ รอ ${num(n)}</small>` : '');
     return `<div class="po-prep">
       <div class="top"><b>🍳 ต้องเตรียม${pd ? ` • ${esc(dLong(pd))}` : ''}</b>
         <div class="po-dchips">${prepDays.length ? prepDays.map((d) => `<button class="${d === S.day ? 'on' : ''}" data-day="${d}">${esc(dShort(d))} • ${num(prep[d].n)} ลูก${prep[d].w ? ` +${num(prep[d].w)}` : ''}</button>`).join('') : '<span class="muted small" style="color:#cbbba4">ยังไม่มีของต้องเตรียม</span>'}</div></div>
       ${pd ? `<div class="po-pf">${shown.map((f) => `<div>${fillIcon(f.name)} ${esc(f.name)}<b>${num(p.byF[f.id] || 0)}</b>${w(p.wByF[f.id])}</div>`).join('')}${extra.map((id) => `<div>🍙 ไส้ที่ปิดขาย<b>${num(p.byF[id] || 0)}</b>${w(p.wByF[id])}</div>`).join('')}<div class="tot">รวม<b>${num(p.n)} ลูก</b>${w(p.w)}</div></div>
-      <div class="ft"><span>🍚 ข้าวสุกที่ต้องหุง <b>${num(p.n * riceG)} ก.</b> (ปั้นละ ${num(riceG)} ก.)</span><span class="po-note">ตัวใหญ่ = ต้องทำ (จ่ายแล้ว/มีสลิป/ออเดอร์ที่จดเอง) • "รอโอน" = ลูกค้าสั่งแล้วแต่ยังไม่แนบสลิป ยังไม่ต้องทำ</span></div>` : ''}
+      <div class="ft"><span>🍚 ข้าวสุกที่ต้องหุง <b>${num(p.n * riceG)} ก.</b> (ปั้นละ ${num(riceG)} ก.)</span><span class="po-note">ตัวใหญ่ = ต้องทำ (จ่ายแล้ว/มีสลิป/ออเดอร์ที่จดเอง) • "+ รอ" = ลูกค้าสั่งแล้วแต่ยังไม่โอน หรือขอจ่ายสดแต่ร้านยังไม่กดรับ ยังไม่ต้องทำ</span></div>` : ''}
     </div>`;
   };
 
@@ -105,10 +107,12 @@ export function renderPreorders(el, data, api) {
     if (o.status === 'cancelled') acts += sm('restore', '↩ กู้คืน', 'ok') + sm('del', '🗑 ลบ', 'bad');
     else if (o.status === 'picked') acts += sm('unpick', '↩ ยกเลิกการรับ');
     else {
+      if (ps === 'cash_wait') acts += `<div class="wait">💵 ลูกค้าขอจ่ายเงินสดตอนรับ กดรับออเดอร์ หรือ ✕ ยกเลิก</div>` + go('cash', '💵 รับออเดอร์ (จ่ายสดตอนรับ)');
       const unpaid = ps === 'awaiting' || ps === 'expired';
       if (unpaid) acts += `<div class="wait">${ps === 'expired' ? '⌛ ลูกค้าไม่แนบสลิปภายใน 30 นาที กำลังยกเลิกให้เอง' : '⏳ รอลูกค้าโอนเงิน ยังไม่ต้องทำ'}</div>` + sm('paid', '✓ จ่ายแล้ว (สลิปทาง LINE/เงินสด)', 'ok') + sm('cash', '💵 รับออเดอร์ จ่ายสดตอนรับ', 'ok');
       if (ps === 'slip') acts += go('paid', '✓ เงินเข้าแล้ว');
-      if (o.status === 'pending') acts += ps === 'slip' || unpaid ? sm('ready', '🍙 ทำเสร็จ') + sm('pick', '🎉 รับแล้ว') : go('ready', '🍙 ทำเสร็จ', 'o') + sm('pick', '🎉 รับแล้ว');
+      if (ps === 'cash_wait') acts += '';
+      else if (o.status === 'pending') acts += ps === 'slip' || unpaid ? sm('ready', '🍙 ทำเสร็จ') + sm('pick', '🎉 รับแล้ว') : go('ready', '🍙 ทำเสร็จ', 'o') + sm('pick', '🎉 รับแล้ว');
       else acts += ps === 'slip' || unpaid ? sm('pick', '🎉 รับแล้ว') : go('pick', '🎉 ลูกค้ารับแล้ว');
       acts += sm('edit', '✎ แก้') + sm('cancel', '✕', 'x');
     }
@@ -142,7 +146,7 @@ export function renderPreorders(el, data, api) {
     const left = list.filter((o) => o.status !== 'picked').reduce((t, o) => t + pieces(o), 0);
     return `${days.length > 1 ? `<div class="po-days">${days.map((d) => `<button class="${d === S.day ? 'on' : ''}" data-day="${d}">${esc(dShort(d))}<small>${live.filter((o) => o.pickup_date === d).length} ออเดอร์</small></button>`).join('')}</div>` : ''}
       ${list.length ? `<div class="po-board${list.some(unpaidWeb) ? ' four' : ''}">
-        ${col('wait', '💸 รอโอน', '<div class="hint">ยังไม่ต้องทำ เกิน 30 นาทีไม่แนบสลิป ยกเลิกเอง</div>')}
+        ${col('wait', '💸 รอโอน / รอยืนยัน', '<div class="hint">ยังไม่ต้องทำ • โอนไม่ทันใน 30 นาทียกเลิกเอง • จ่ายสดรอเกมกดรับ</div>')}
         ${col('pending', '⏳ รอทำ')}
         ${col('ready', '🛍️ ทำเสร็จ รอรับ', '<div class="hint">กด "ลูกค้ารับแล้ว" ยอดจะบวกเข้าบันทึกรายวันให้เอง</div>')}
         ${col('picked', '✅ รับแล้ว', picked.length ? `<div class="po-sum"><b>ขายพรีแล้ว ${num(picked.reduce((t, o) => t + pieces(o), 0))} ลูก • ${money(picked.reduce((t, o) => t + total(o), 0))} ฿</b><div class="muted small">ยังไม่รับอีก ${num(left)} ลูก</div></div>` : '')}
