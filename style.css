@@ -522,3 +522,24 @@ nav::-webkit-scrollbar { display: none; }
 .po-pf .tot .po-w { color: #fff3e0; }
 @media (max-width: 900px) { .po-board.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .po-board.four { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- หน้าลูกค้า (customers.js) ---------- */
+.cu-quota { background: #fff; border: 2px solid #3b2a1a; border-radius: 16px; padding: 10px 14px; box-shadow: 0 3px 0 #3b2a1a; }
+.cu-quota .t { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.cu-quota .t span b { font-size: 18px; color: #e2771b; }
+.cu-quota .b { height: 12px; border: 2px solid #3b2a1a; border-radius: 999px; background: #eee6da; overflow: hidden; margin: 6px 0; }
+.cu-quota .b span { display: block; height: 100%; background: #4caf6a; }
+.cu-quota small { color: #7a7468; }
+.cu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; align-items: start; }
+.cu-card { background: #fff; border: 2px solid #3b2a1a; border-radius: 16px; padding: 12px; box-shadow: 0 3px 0 #3b2a1a; color: #3b2a1a; }
+.cu-card.open { background: #fff6e8; border-color: #e2771b; box-shadow: 0 3px 0 #e2771b; }
+.cu-card .hd { display: flex; gap: 10px; align-items: center; }
+.cu-card .av { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; background: #ffd0a1; border: 2px solid #3b2a1a; display: grid; place-items: center; font-weight: 800; font-size: 18px; }
+.cu-card .nm { flex: 1; min-width: 0; line-height: 1.3; } .cu-card .nm b { display: block; overflow-wrap: anywhere; } .cu-card .nm small { color: #7a7468; }
+.cu-card .ms { background: #f3efe7; border-radius: 12px; padding: 6px 10px; margin-top: 8px; font-size: 14px; overflow-wrap: anywhere; white-space: pre-line; } .cu-card .ms.me { background: #dff3d8; }
+.cu-card .ms small { display: block; font-size: 11px; color: #7a7468; font-weight: 700; }
+.cu-card .q { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 8px; } .cu-card .q button { border: 2px solid #3b2a1a; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; min-height: 0; }
+.cu-card textarea { width: 100%; border: 2px solid #3b2a1a; border-radius: 12px; resize: vertical; display: block; }
+.cu-card .row2 { display: flex; gap: 8px; margin-top: 10px; }
+.cu-card .go { flex: 1; text-align: center; text-decoration: none; background: #f39a3d; color: #fff; border: 2px solid #3b2a1a; border-radius: 12px; padding: 7px 10px; font-weight: 800; box-shadow: 0 2px 0 #3b2a1a; } .cu-card .go.g { background: #4caf6a; }
+.cu-card .x { border: 2px solid #e0cfb0; border-radius: 12px; font-weight: 700; }

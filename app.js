@@ -5,6 +5,7 @@ import { renderAddStock } from './addstock.js?v=2';
 import { renderDaily } from './daily.js?v=2';
 import { renderSettings } from './settings.js?v=3';
 import { renderPreorders, payState, countsForPrep } from './preorders.js?v=4';
+import { renderCustomers } from './customers.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
@@ -33,7 +34,7 @@ async function q(promise) {
 const getSettings = async () => Object.fromEntries((await q(db.from('settings').select('*'))).map((r) => [r.key, Number(r.value)]));
 
 // ---------- router ----------
-const pages = { dashboard, daily, preorders, purchases, stock, settings };
+const pages = { dashboard, daily, preorders, customers, purchases, stock, settings };
 let session = null;
 async function route() {
   if (!session) session = (await db.auth.getSession()).data.session;
@@ -463,6 +464,35 @@ async function settings() {
   });
 }
 
+
+// ---------- ลูกค้าใน LINE — หน้าแบบเกมอยู่ใน customers.js ----------
+async function lineCustomers(body) {
+  const { data, error } = await db.functions.invoke('line-customers', { body });
+  if (!error) return data;
+  let msg = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง';
+  try { msg = (await error.context.json()).error || msg; } catch { /* ไม่มีคำตอบจากเซิร์ฟเวอร์ */ }
+  throw new Error(msg);
+}
+const agoLabel = (iso) => {
+  const min = Math.floor((Date.now() - new Date(iso)) / 60000);
+  if (min < 1) return 'เมื่อสักครู่';
+  if (min < 60) return `เมื่อ ${min} นาทีที่แล้ว`;
+  if (min < 1440) return `เมื่อ ${Math.floor(min / 60)} ชั่วโมงที่แล้ว`;
+  const d = new Date(iso);
+  return `${d.getDate()} ${TH_MONTHS[d.getMonth()]}`;
+};
+async function customers() {
+  const res = await lineCustomers({ action: 'list' });
+  if (location.hash.slice(1).split('?')[0] !== 'customers') return; // เปลี่ยนหน้าไประหว่างโหลด
+  const list = res.customers.map((c) => ({ id: c.ref, name: c.display_name, added: c.first_seen, owner: c.is_owner, replied: !!c.replied_at, last_text: c.last_text, sent_text: c.sent_text }))
+    .sort((a, b) => a.owner - b.owner);
+  renderCustomers(app, { customers: list, quota: res.quota }, {
+    ago: agoLabel,
+    send: async (ref, text) => {
+      try { await lineCustomers({ action: 'send', ref, text }); toast('ส่งเข้า LINE แล้ว'); } catch (e) { toast(e.message, true); throw e; }
+    },
+  });
+}
 
 // ---------- พรีออเดอร์ — หน้าแบบเกมอยู่ใน preorders.js ----------
 let poView = 'up';
