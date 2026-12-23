@@ -15,7 +15,8 @@ function fillIcon(name) {
 
 /**
  * data: { date, today, fillings (filling_cost), logs (daily_log ของวันที่เลือก), note (day_notes), recent (daily_summary ล่าสุด เรียงใหม่→เก่า) }
- * api:  { save({ rows, emptyIds, rice, note }), deleteDay(date), toast(msg, isError), go(date) }
+ * api:  { save({ rows, emptyIds, rice, note }), deleteDay(date), toast(msg, isError), go(date), today() }
+ * คืนฟังก์ชันที่บอกว่ามีตัวเลขแก้ค้างยังไม่บันทึกไหม
  */
 export function renderDaily(el, data, api) {
   // วาดลงกล่องใหม่ทุกครั้ง ไม่ให้ตัวดักการกดของหน้าเก่าค้างอยู่ (เคยทำให้บันทึกทับวันอื่น)
@@ -132,6 +133,8 @@ export function renderDaily(el, data, api) {
       return;
     }
     if (t.id === 'dl-save') {
+      const now = api.today();
+      if (date === today && now !== today && !confirm(`ตอนนี้เป็นวันที่ ${dLabel(now)} แล้ว แต่หน้านี้เปิดไว้ตั้งแต่วันที่ ${dLabel(date)}\nกด "ตกลง" เพื่อบันทึกลงวันที่ ${dLabel(date)} หรือ "ยกเลิก" เพื่อยังไม่บันทึก`)) return;
       const rows = [], emptyIds = [];
       for (const x of st) {
         if (!x.made && !x.sold) { if (x.had) emptyIds.push(x.id); continue; }
@@ -151,4 +154,5 @@ export function renderDaily(el, data, api) {
     if (t.dataset.in) { const x = st.find((v) => v.id === Number(t.dataset.id)); setVal(x, t.dataset.in, Number(t.value)); update(x.id); return; }
     if (t.id === 'dl-rice' || t.id === 'dl-note') dirty = true;
   });
+  return () => dirty;
 }

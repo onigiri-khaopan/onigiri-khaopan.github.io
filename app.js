@@ -1,8 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.js?v=6';
-import { renderAddStock } from './addstock.js?v=2';
-import { renderDaily } from './daily.js?v=2';
+import { renderAddStock } from './addstock.js?v=3';
+import { renderDaily } from './daily.js?v=3';
 import { renderSettings } from './settings.js?v=3';
 import { renderPreorders, payState, countsForPrep } from './preorders.js?v=4';
 import { renderCustomers } from './customers.js?v=1';
@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
 const baht = (v) => num(v, 2);
 const signCls = (v) => (Number(v) < 0 ? 'neg' : 'pos');
-const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }); // YYYY-MM-DD ตามเวลาไทยเสมอ
 const monthKey = (iso) => iso.slice(0, 7);
 const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const monthLabel = (key) => { const [y, m] = key.split('-').map(Number); return `${TH_MONTHS[m - 1]} ${y}`; };
@@ -36,6 +36,7 @@ const getSettings = async () => Object.fromEntries((await q(db.from('settings').
 // ---------- router ----------
 const pages = { dashboard, daily, preorders, customers, purchases, stock, settings };
 let session = null;
+let shownDay = null; // วันที่ (ไทย) ตอนเปิดหน้าล่าสุด ใช้จับว่าแท็บถูกเปิดค้างข้ามวัน
 async function route() {
   if (!session) session = (await db.auth.getSession()).data.session;
   document.getElementById('nav').hidden = !session;
@@ -44,10 +45,24 @@ async function route() {
   refreshNewBadge();
   const page = (location.hash.slice(1) || 'dashboard').split('?')[0];
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
+  // เปิดหน้าบันทึกรายวันจากเมนู = เริ่มที่วันนี้เสมอ ไม่ค้างวันที่เคยเลือกไว้ (เคยทำให้บันทึกลงผิดวัน)
+  dailyDate = null; dailyDirty = () => false;
+  if (shownDay !== todayISO()) { selectedMonth = null; shownDay = todayISO(); }
   app.innerHTML = '<p class="muted">กำลังโหลด…</p>';
   try { await (pages[page] || dashboard)(); } catch (e) { console.error(e); app.innerHTML = `<div class="card neg">โหลดไม่สำเร็จ: ${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
+// แท็บที่เปิดค้างข้ามวัน: กลับมาดูเมื่อไรให้เปลี่ยนเป็นวันนี้ (เฉพาะหน้าที่ไม่มีข้อมูลกรอกค้างอยู่)
+function checkNewDay() {
+  if (document.hidden || !session || !shownDay || shownDay === todayISO()) return;
+  const page = (location.hash.slice(1) || 'dashboard').split('?')[0];
+  const billEmpty = () => { try { return !JSON.parse(localStorage.getItem('khaopan-bill') || 'null')?.lines?.length; } catch { return true; } };
+  if (page === 'dashboard' || (page === 'daily' && !dailyDirty()) || (page === 'purchases' && !document.getElementById('pd') && billEmpty())) route();
+}
+document.addEventListener('visibilitychange', checkNewDay);
+window.addEventListener('focus', checkNewDay);
+window.addEventListener('pageshow', checkNewDay);
+setInterval(checkNewDay, 60000);
 db.auth.onAuthStateChange((_e, s) => { const had = !!session; session = s; if (had !== !!s) route(); });
 document.getElementById('logout').onclick = async () => { if (confirm('ออกจากระบบ?')) { await db.auth.signOut(); session = null; route(); } };
 route();
@@ -291,6 +306,7 @@ function bindTips(root = app) {
 
 // ---------- บันทึกรายวัน (หน้าแบบเกมอยู่ใน daily.js) ----------
 let dailyDate = null;
+let dailyDirty = () => false;
 async function daily() {
   dailyDate = dailyDate || todayISO();
   const [fillings, logs, note, recent] = await Promise.all([
@@ -299,8 +315,8 @@ async function daily() {
     q(db.from('day_notes').select('*').eq('log_date', dailyDate).maybeSingle()),
     q(db.from('daily_summary').select('*').order('log_date', { ascending: false }).limit(30)),
   ]);
-  renderDaily(app, { date: dailyDate, today: todayISO(), fillings, logs, note, recent }, {
-    toast,
+  dailyDirty = renderDaily(app, { date: dailyDate, today: todayISO(), fillings, logs, note, recent }, {
+    toast, today: todayISO,
     go: (d) => { dailyDate = d; daily(); },
     deleteDay: async (date) => {
       await q(db.from('daily_log').delete().eq('log_date', date));

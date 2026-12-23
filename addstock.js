@@ -35,6 +35,7 @@ export function renderAddStock(el, data, api) {
   try { bill = JSON.parse(localStorage.getItem(BILL_KEY) || 'null'); } catch { bill = null; }
   if (!bill || !Array.isArray(bill.lines)) bill = { date: today, shop: '', lines: [] };
   bill.lines = bill.lines.filter((l) => ingById[l.id]);
+  if (!bill.lines.length) bill.date = today; // ใบว่างที่ค้างจากวันก่อน ให้เริ่มที่วันนี้
   const saveBill = () => localStorage.setItem(BILL_KEY, JSON.stringify(bill));
   const lineOf = (id) => bill.lines.find((l) => l.id === id);
   const packPrice = (i) => Number(i.pack_price) || 0;
