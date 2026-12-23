@@ -4,7 +4,7 @@ import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.
 import { renderAddStock } from './addstock.js?v=2';
 import { renderDaily } from './daily.js?v=2';
 import { renderSettings } from './settings.js?v=3';
-import { renderPreorders, payState, countsForPrep } from './preorders.js?v=1';
+import { renderPreorders, payState, countsForPrep } from './preorders.js?v=2';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const app = document.getElementById('app');
