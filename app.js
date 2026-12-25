@@ -2,8 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.js?v=6';
 import { renderAddStock } from './addstock.js?v=2';
-import { renderDaily } from './daily.js?v=2';
-import { renderSettings } from './settings.js?v=3';
+import { renderDaily } from './daily.js?v=4';
+import { renderSettings } from './settings.js?v=4';
 import { renderPreorders, payState, countsForPrep } from './preorders.js?v=4';
 import { renderCustomers } from './customers.js?v=1';
 
@@ -293,13 +293,14 @@ function bindTips(root = app) {
 let dailyDate = null;
 async function daily() {
   dailyDate = dailyDate || todayISO();
-  const [fillings, logs, note, recent] = await Promise.all([
+  const [set, fillings, logs, note, recent] = await Promise.all([
+    getSettings(),
     q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
     q(db.from('daily_log').select('*').eq('log_date', dailyDate)),
     q(db.from('day_notes').select('*').eq('log_date', dailyDate).maybeSingle()),
     q(db.from('daily_summary').select('*').order('log_date', { ascending: false }).limit(30)),
   ]);
-  renderDaily(app, { date: dailyDate, today: todayISO(), fillings, logs, note, recent }, {
+  renderDaily(app, { cupG: set.rice_g_per_cup || 175, date: dailyDate, today: todayISO(), fillings, logs, note, recent }, {
     toast,
     go: (d) => { dailyDate = d; daily(); },
     deleteDay: async (date) => {

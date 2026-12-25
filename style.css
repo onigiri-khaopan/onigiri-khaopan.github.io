@@ -311,6 +311,7 @@ nav::-webkit-scrollbar { display: none; }
 .extra label { flex: 1 1 150px; background: #fff; border: 2px solid #f0d9b5; border-radius: 14px; padding: 8px 10px; font-size: 13px; color: var(--muted); }
 .extra input { width: 100%; border: none; padding: 2px 0; font-size: 16px; font-weight: 700; color: var(--ink); text-align: left; }
 .extra input:focus { outline: none; }
+.extra .hint { display: block; font-size: 12px; }
 .streak { display: inline-block; background: #fff3c4; border: 2px solid #e0b84a; border-radius: 999px; padding: 2px 10px; font-weight: 800; font-size: 13px; }
 .dl-chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; padding: 10px 12px 0; background: #fff; border: 2px solid var(--sg-ink); border-radius: 18px 18px 0 0; border-bottom: none; }
 .dl-chart .c { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; border: none; background: none; padding: 0; min-width: 0; }
