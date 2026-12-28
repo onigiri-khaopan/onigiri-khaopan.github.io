@@ -13,7 +13,7 @@ function fillIcon(name) {
   return /ปู/.test(name) ? '🦀' : /กุ้ง|ไข่/.test(name) ? '🍤' : /ไก่/.test(name) ? '🍗' : /ทูน่า|ปลา/.test(name) ? '🐟' : '🍙';
 }
 
-// ข้าวที่หุง: ช่องกรอกเป็นถ้วย แต่ฐานข้อมูลเก็บเป็นกรัมเหมือนเดิม (สต็อกน้ำปรุงข้าวคิดจากกรัม)
+// ข้าวสารที่ใช้: ช่องกรอกเป็นถ้วย แต่ฐานข้อมูลเก็บเป็นกรัมเหมือนเดิม (สต็อกข้าวสารและน้ำปรุงข้าวคิดจากกรัม)
 const toCups = (g, cup) => (g == null ? '' : String(+(g / cup).toFixed(2)));
 const toGrams = (cups, cup) => (cups === '' ? null : +(Number(cups) * cup).toFixed(1));
 
@@ -100,7 +100,7 @@ export function renderDaily(el, data, api) {
     <div class="dl-score" id="dl-score">${score()}</div>
     <div class="row spread" style="margin:18px 0 10px"><h2 style="margin:0">🍙 ไส้ของ${date === today ? 'วันนี้' : 'วันที่ ' + dLabel(date)}</h2>${streak >= 2 ? `<span class="streak">🔥 ขายหมด ${streak} วันติด</span>` : ''}</div>
     <div class="fg" id="dl-cards">${st.map(card).join('')}</div>
-    <div class="extra"><label>🍚 ข้าวที่หุง (ถ้วย)<input type="number" min="0" step="any" inputmode="decimal" id="dl-rice" value="${toCups(note?.rice_cooked_g, cupG)}" placeholder="เช่น 8"><span class="hint" id="dl-rice-g">${riceHint(toCups(note?.rice_cooked_g, cupG))}</span></label>
+    <div class="extra"><label>🍚 ข้าวสารที่ใช้ (ถ้วย)<input type="number" min="0" step="any" inputmode="decimal" id="dl-rice" value="${toCups(note?.rice_cooked_g, cupG)}" placeholder="เช่น 8"><span class="hint" id="dl-rice-g">${riceHint(toCups(note?.rice_cooked_g, cupG))}</span></label>
       <label>📝 หมายเหตุ<input type="text" id="dl-note" value="${esc(note?.note ?? '')}" placeholder="เช่น ฝนตก ขายช้า"></label></div>
     <button class="as-save" id="dl-save">💾 บันทึก${date === today ? 'วันนี้' : 'วันที่ ' + dLabel(date)}</button>
     <div class="row spread" style="margin:24px 0 10px"><h2 style="margin:0">📈 14 วันล่าสุด</h2><span class="muted small">🟩 ขาย 🟥 เสีย • แตะแท่งเพื่อเปิดวันนั้น</span></div>
@@ -135,7 +135,7 @@ export function renderDaily(el, data, api) {
     const dd = t.closest('[data-del-day]') || (t.id === 'dl-delday' ? t : null);
     if (dd) {
       const d = dd.dataset.delDay || date;
-      if (!confirm(`ลบบันทึกทั้งหมดของวันที่ ${dLabel(d)}?\nทั้งจำนวนทำ/ขายทุกไส้ ข้าวที่หุง และหมายเหตุ จะหายถาวร`)) return;
+      if (!confirm(`ลบบันทึกทั้งหมดของวันที่ ${dLabel(d)}?\nทั้งจำนวนทำ/ขายทุกไส้ ข้าวสารที่ใช้ และหมายเหตุ จะหายถาวร`)) return;
       dd.disabled = true; try { await api.deleteDay(d); api.toast('ลบแล้ว'); dirty = false; api.go(date, true); } finally { dd.disabled = false; }
       return;
     }

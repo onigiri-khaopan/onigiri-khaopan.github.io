@@ -13,7 +13,7 @@ const val = (v) => (v == null ? '' : +Number(v).toFixed(4));
 const GROUPS = [
   ['💸 ค่าใช้จ่ายประจำเดือน', [['rent_per_month', 'ค่าเช่า', 'บาท/เดือน'], ['other_fixed_cost', 'ค่าแรงและค่าใช้จ่ายคงที่อื่น', 'บาท/เดือน']]],
   ['🎯 เป้าหมาย', [['target_per_month', 'ยอดขายเป้าหมาย', 'ลูก/เดือน'], ['profit_goal_per_month', 'เป้ากำไร', 'บาท/เดือน', 20000, 'เป้ากำไรต่อเดือน (บาท)']]],
-  ['📦 สต็อกและการหุงข้าว', [['stock_buffer_days', 'อยากมีของเผื่อ', 'วัน'], ['rice_g_per_piece', 'ข้าวสุกต่อ 1 ลูก', 'กรัม'], ['rice_g_per_cup', 'ข้าว 1 ถ้วยที่ใช้ตวง', 'กรัม', 175, 'ข้าว 1 ถ้วยหนักกี่กรัม ใช้แปลงช่องข้าวที่หุงในหน้าบันทึกรายวัน']]],
+  ['📦 สต็อกและการหุงข้าว', [['stock_buffer_days', 'อยากมีของเผื่อ', 'วัน'], ['rice_g_per_piece', 'ข้าวสารต่อ 1 ลูก', 'กรัม'], ['rice_g_per_cup', 'ข้าว 1 ถ้วยที่ใช้ตวง', 'กรัม', 175, 'ข้าว 1 ถ้วยหนักกี่กรัม ใช้แปลงช่องข้าวสารในหน้าบันทึกรายวัน']]],
   ['🧾 พรีออเดอร์', [['max_pieces_per_day', 'รับออเดอร์สูงสุด', 'ลูก/วัน'], ['order_cutoff_hour', 'ปิดรับออเดอร์ของพรุ่งนี้หลัง', 'โมง (0-23)']]],
 ];
 
@@ -69,7 +69,7 @@ export function renderSettings(el, data, api) {
         <div class="st-fl"><span>ยอดยกมา</span><label class="st-inp"><input type="number" step="any" class="opening_stock" value="${val(i.opening_stock)}"><i class="u">${esc(i.unit ?? '')}</i></label></div>
         <div class="st-fl"><span>รอส่งของ</span><label class="st-inp"><input type="number" step="any" class="lead_days" value="${val(i.lead_days)}"><i>วัน</i></label></div>
         <div class="st-fl"><span>สำรองเผื่อ</span><label class="st-inp"><input type="number" step="any" class="safety_days" value="${val(i.safety_days)}"><i>วัน</i></label></div>
-        <div class="st-fl"><span title="ถ้าใส่ วันที่กรอกข้าวที่หุงจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสุก 1 กก.</span><label class="st-inp"><input type="number" step="any" class="per_kg_rice" value="${val(i.per_kg_rice)}" placeholder="-"><i class="u">${esc(i.unit ?? '')}</i></label></div>
+        <div class="st-fl"><span title="ถ้าใส่ วันที่กรอกข้าวสารจะคิดการใช้จากข้าว แทนสูตรต่อชิ้น">ใช้ต่อข้าวสาร 1 กก.</span><label class="st-inp"><input type="number" step="any" class="per_kg_rice" value="${val(i.per_kg_rice)}" placeholder="-"><i class="u">${esc(i.unit ?? '')}</i></label></div>
       </details>
       <button type="button" class="st-csave" hidden>💾 บันทึก</button>
     </div>`;

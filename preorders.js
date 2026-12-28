@@ -91,7 +91,7 @@ export function renderPreorders(el, data, api) {
       <div class="top"><b>🍳 ต้องเตรียม${pd ? ` • ${esc(dLong(pd))}` : ''}</b>
         <div class="po-dchips">${prepDays.length ? prepDays.map((d) => `<button class="${d === S.day ? 'on' : ''}" data-day="${d}">${esc(dShort(d))} • ${num(prep[d].n)} ลูก${prep[d].w ? ` +${num(prep[d].w)}` : ''}</button>`).join('') : '<span class="muted small" style="color:#cbbba4">ยังไม่มีของต้องเตรียม</span>'}</div></div>
       ${pd ? `<div class="po-pf">${shown.map((f) => `<div>${fillIcon(f.name)} ${esc(f.name)}<b>${num(p.byF[f.id] || 0)}</b>${w(p.wByF[f.id])}</div>`).join('')}${extra.map((id) => `<div>🍙 ไส้ที่ปิดขาย<b>${num(p.byF[id] || 0)}</b>${w(p.wByF[id])}</div>`).join('')}<div class="tot">รวม<b>${num(p.n)} ลูก</b>${w(p.w)}</div></div>
-      <div class="ft"><span>🍚 ข้าวสุกที่ต้องหุง <b>${num(p.n * riceG)} ก.</b> (ปั้นละ ${num(riceG)} ก.)</span><span class="po-note">ตัวใหญ่ = ต้องทำ (จ่ายแล้ว/มีสลิป/ออเดอร์ที่จดเอง) • "+ รอ" = ลูกค้าสั่งแล้วแต่ยังไม่โอน หรือขอจ่ายสดแต่ร้านยังไม่กดรับ ยังไม่ต้องทำ</span></div>` : ''}
+      <div class="ft"><span>🍚 ข้าวสารที่ต้องหุง <b>${num(p.n * riceG)} ก.</b> (ปั้นละ ${num(riceG)} ก.)</span><span class="po-note">ตัวใหญ่ = ต้องทำ (จ่ายแล้ว/มีสลิป/ออเดอร์ที่จดเอง) • "+ รอ" = ลูกค้าสั่งแล้วแต่ยังไม่โอน หรือขอจ่ายสดแต่ร้านยังไม่กดรับ ยังไม่ต้องทำ</span></div>` : ''}
     </div>`;
   };
 

@@ -2,9 +2,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.js?v=6';
 import { renderAddStock } from './addstock.js?v=2';
-import { renderDaily } from './daily.js?v=4';
-import { renderSettings } from './settings.js?v=4';
-import { renderPreorders, payState, countsForPrep } from './preorders.js?v=4';
+import { renderDaily } from './daily.js?v=5';
+import { renderSettings } from './settings.js?v=5';
+import { renderPreorders, payState, countsForPrep } from './preorders.js?v=5';
 import { renderCustomers } from './customers.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -511,7 +511,7 @@ async function preorders() {
       made: Math.max((ex[i.filling_id]?.made || 0) + sign * i.qty, 0), sold: Math.max((ex[i.filling_id]?.sold || 0) + sign * i.qty, 0), special_price: ex[i.filling_id]?.special_price ?? null }));
     if (rows.length) await q(db.from('daily_log').upsert(rows, { onConflict: 'log_date,filling_id' }));
   };
-  renderPreorders(app, { orders, fills, riceG: set.rice_g_per_piece || 70, today, view: poView }, {
+  renderPreorders(app, { orders, fills, riceG: set.rice_g_per_piece || 55, today, view: poView }, {
     toast, reload,
     setView: (v) => { poView = v; preorders(); },
     save: async (row, items, editing) => {
