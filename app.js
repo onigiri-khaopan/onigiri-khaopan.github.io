@@ -3,9 +3,9 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderStockGame, questData, icon, stockLevel, CAT } from './stock-game.js?v=6';
 import { renderAddStock } from './addstock.js?v=2';
 import { renderDaily } from './daily.js?v=4';
-import { renderSettings, openTab } from './settings.js?v=6';
+import { renderSettings, openTab } from './settings.js?v=7';
 import { renderPreorders, payState, countsForPrep } from './preorders.js?v=4';
-import { salesMix, extras, stockOnHand, plan, targetHTML, costHTML, moneyHTML } from './cost.js?v=1';
+import { salesMix, extras, plan, monthProfit, targetHTML, costHTML, profitHTML } from './cost.js?v=2';
 import { renderCustomers } from './customers.js?v=1';
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -40,7 +40,7 @@ const getPrices = async () => Object.fromEntries((await q(db.from('ingredient_pr
 const withBillPrice = (ings, prices) => ings.map((i) => { const p = prices[i.id]; return p?.from_bill ? { ...i, unit_price: Number(p.unit_price), pack_price: +(p.unit_price * i.pack_qty).toFixed(2) } : i; });
 
 // ---------- router ----------
-const pages = { dashboard, daily, preorders, customers, purchases, stock, settings };
+const pages = { dashboard, finance, daily, preorders, customers, purchases, stock, settings };
 let session = null;
 async function route() {
   if (!session) session = (await db.auth.getSession()).data.session;
@@ -90,51 +90,86 @@ async function refreshNewBadge() {
 
 // ---------- ภาพรวม (แบ่ง 4 หมวด: วันนี้ / การเงิน / ยอดขาย / เป้าหมาย) ----------
 let selectedMonth = null;
-async function dashboard() {
-  const today = todayISO(), tomorrow = (() => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-  const [pnl, costs, stockRows, logs, days, set, ings, prices, recipe, pre] = await Promise.all([
+
+// ข้อมูลและตัวเลขเงินที่หน้าภาพรวมกับหน้าการเงินใช้ร่วมกัน (สูตรคำนวณอยู่ใน cost.js)
+async function loadMoney() {
+  const today = todayISO();
+  const [pnl, allCosts, logs, set, ings, prices, recipe] = await Promise.all([
     q(db.from('monthly_pnl').select('*').order('month')),
-    q(db.from('filling_cost').select('*').eq('active', true).order('sort_order')),
-    q(db.from('stock_status').select('*').eq('archived', false).order('sort_order')),
-    q(db.from('daily_log').select('made, sold, filling_id, log_date')),
-    q(db.from('daily_summary').select('*').order('log_date')),
+    q(db.from('filling_cost').select('*').order('sort_order')),
+    q(db.from('daily_log').select('made, sold, filling_id, log_date, special_price')),
     getSettings(),
-    q(db.from('ingredients').select('id, name, pack_qty').eq('archived', false)),
+    q(db.from('ingredients').select('id, name, unit, pack_qty').eq('archived', false)),
     getPrices(),
     q(db.from('recipe_items').select('*')),
-    q(db.from('preorders').select('id, pickup_date, status, source, paid, slip_path, created_at, preorder_items(filling_id, qty)').in('pickup_date', [today, tomorrow])),
   ]);
+  const costs = allCosts.filter((c) => c.active);
   const months = new Set(pnl.map((r) => monthKey(r.month)));
   months.add(monthKey(today));
-  const monthList = [...months].sort();
   if (!selectedMonth || !months.has(selectedMonth)) selectedMonth = monthKey(today);
   const isNow = selectedMonth === monthKey(today);
   const fixed = (set.rent_per_month || 0) + (set.other_fixed_cost || 0);
-  const m = pnl.find((r) => monthKey(r.month) === selectedMonth) || { made: 0, sold: 0, waste: 0, revenue: 0, purchase_cost: 0, net_profit: -fixed, waste_value: 0 };
-  const mLogs = logs.filter((l) => monthKey(l.log_date) === selectedMonth);
-  const buffer = set.stock_buffer_days || 7;
-
-  // ต้นทุนเต็มต่อลูกและเป้าต่อวัน (ดู cost.js)
-  const costById = Object.fromEntries(costs.map((c) => [c.filling_id, c]));
   const goal = set.profit_goal_per_month || 20000;
   const rentName = set.other_fixed_cost > 0 ? 'ค่าเช่าและค่าคงที่' : 'ค่าเช่า';
-  const { mix, avg3, avg7 } = salesMix(logs);
-  const ex = extras({ ings, prices, recipe, set });
-  const makePlan = () => plan({ costs, mix, ex, fixed, goal, days: Math.max(1, set.open_days_per_month || 30), perDay: Math.max(1, set.plan_pieces_per_day || 33) });
-  let p = makePlan();
-  const { breakeven, contrib } = p;
+  const m = pnl.find((r) => monthKey(r.month) === selectedMonth) || { made: 0, sold: 0, waste: 0, revenue: 0, waste_value: 0 };
+  const mLogs = logs.filter((l) => monthKey(l.log_date) === selectedMonth);
+  const mixInfo = salesMix(logs), ex = extras({ ings, prices, recipe, set });
+  const days = () => Math.max(1, set.open_days_per_month || 30), perDay = () => Math.max(1, set.plan_pieces_per_day || 33);
+  const makePlan = () => plan({ costs, mix: mixInfo.mix, ex, fixed, goal, days: days(), perDay: perDay() });
+  const month = monthProfit({ logs: mLogs, costs: allCosts, ings, prices, recipe, ex, fixed });
+  const monthPicker = `<label class="db-month"><span class="muted small">ดูข้อมูลเดือน</span><select id="month">${[...months].sort().map((k) => `<option value="${k}" ${k === selectedMonth ? 'selected' : ''}>${monthLabel(k)}</option>`).join('')}</select></label>`;
+  // เปลี่ยนค่าแล้ววาดใหม่ทันที ค่อยบันทึกตามหลัง
+  const timers = {};
+  const save = (key, value, label, redraw) => {
+    set[key] = value; redraw();
+    clearTimeout(timers[key]); timers[key] = setTimeout(() => q(db.from('settings').upsert({ key, value, label })).catch(() => {}), 500);
+  };
+  return { today, costs, logs, mLogs, set, ings, prices, isNow, fixed, goal, rentName, m, ex, month, mixInfo, makePlan, days, perDay, monthPicker, save };
+}
+const catHead = (mood, text) => `<div class="sg-manager"><div class="sg-cat"><img src="${CAT(mood)}" alt="น้องแมวผู้จัดการร้าน"></div><div class="sg-bubble-wrap"><div class="sg-role">🐾 ผู้จัดการร้าน</div><div class="sg-bubble">${esc(text)}</div></div></div>`;
 
-  // กำไรจากการขาย = รายรับ − ของที่ใช้ปั้น (สูตร + สติ๊กเกอร์ + ถุง) − ค่าใช้จ่ายคงที่ ของที่ซื้อแล้วยังไม่ใช้นับเป็นสต็อก
-  const cogs = mLogs.reduce((t, l) => t + l.made * (Number(costById[l.filling_id]?.cost_per_piece || 0) + ex.sticker), 0) + (m.made > 0 ? ex.bagMonth : 0);
-  const salesProfit = m.revenue - cogs - fixed;
-  const stockLeft = stockOnHand({ stockRows, prices, ex, logs });
+// ---------- การเงิน (กำไรแบบละเอียด + ต้นทุนต่อลูก) ----------
+async function finance() {
+  const d = await loadMoney();
+  const { month, ex, costs, fixed, goal, rentName } = d;
+  const label = monthLabel(selectedMonth);
+  const box = document.createElement('div'); app.replaceChildren(box);
+  const left = d.makePlan().left;
+  const [mood, line] = !month.sold ? ['look', `${label} ยังไม่มียอดขาย`]
+    : [month.profit >= 0 ? 'cool' : 'hungry', `${d.isNow ? 'เดือนนี้' : label}${month.profit >= 0 ? `ขายได้กำไร ${num(month.profit)} ฿` : `ยังขาดทุน ${num(-month.profit)} ฿`} • ขาย 1 ลูกเหลือ ${baht(left)} ฿ เมี้ยว`];
+  box.innerHTML = `<div class="sg db"><div class="db-top">${catHead(mood, line)}${d.monthPicker}</div>
+    ${profitHTML({ month, fixed, goal, rentName, label, icon, fillIcon })}
+    <div id="ct-cost"></div></div>`;
+  const draw = () => {
+    const el = box.querySelector('#ct-cost'), perDay = d.perDay();
+    el.innerHTML = costHTML({ p: d.makePlan(), ex, costs, icon: fillIcon, fixed, days: d.days(), perDay, avg3: d.mixInfo.avg3, avg7: d.mixInfo.avg7, rentName });
+    const set = (v) => d.save('plan_pieces_per_day', Math.min(999, Math.max(1, Math.round(v) || 1)), 'คิดค่าเช่าต่อลูกจากขายวันละกี่ลูก', draw);
+    el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => set(perDay + Number(b.dataset.step))));
+    el.querySelector('#ct-perday').onchange = (e) => set(Number(e.target.value));
+  };
+  draw();
+  box.querySelector('#month').onchange = (e) => { selectedMonth = e.target.value; finance(); };
+}
+
+async function dashboard() {
+  const today = todayISO(), tomorrow = (() => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const [money, stockRows, days, pre] = await Promise.all([
+    loadMoney(),
+    q(db.from('stock_status').select('*').eq('archived', false).order('sort_order')),
+    q(db.from('daily_summary').select('*').order('log_date')),
+    q(db.from('preorders').select('id, pickup_date, status, source, paid, slip_path, created_at, preorder_items(filling_id, qty)').in('pickup_date', [today, tomorrow])),
+  ]);
+  const { costs, logs, mLogs, set, ings, prices, isNow, fixed, goal, rentName, m, ex, month } = money;
+  const buffer = set.stock_buffer_days || 7;
+  let p = money.makePlan();
+  const { breakeven, contrib } = p;
+  const salesProfit = month.profit;
   const soldToday = logs.filter((l) => l.log_date === today).reduce((t, l) => t + l.sold, 0);
 
   // คาดการณ์สิ้นเดือน (เฉพาะเดือนปัจจุบัน)
   const [yy, mm] = selectedMonth.split('-').map(Number);
   const dim = new Date(yy, mm, 0).getDate(), elapsed = isNow ? Number(today.slice(8)) : dim;
-  const varCost = cogs - (m.made > 0 ? ex.bagMonth : 0);
-  const perPiece = m.sold ? (m.revenue - varCost) / m.sold : contrib;
+  const perPiece = m.sold ? (month.revenue - month.variable) / m.sold : contrib;
   const projSold = Math.round((m.sold / elapsed) * dim);
   const projProfit = perPiece * projSold - fixed - ex.bagMonth;
 
@@ -169,25 +204,25 @@ async function dashboard() {
   const box = document.createElement('div'); app.replaceChildren(box);
   box.innerHTML = `<div class="sg db">
     <div class="db-top">
-      <div class="sg-manager"><div class="sg-cat"><img src="${CAT(catM)}" alt="น้องแมวผู้จัดการร้าน"></div><div class="sg-bubble-wrap"><div class="sg-role">🐾 ผู้จัดการร้าน</div><div class="sg-bubble">${esc(catT)}</div></div></div>
-      <label class="db-month"><span class="muted small">ดูข้อมูลเดือน</span><select id="month">${monthList.map((k) => `<option value="${k}" ${k === selectedMonth ? 'selected' : ''}>${monthLabel(k)}</option>`).join('')}</select></label>
+      ${catHead(catM, catT)}
+      ${money.monthPicker}
     </div>
 
-    <section class="db-sec s-today"><h2>📋 วันนี้ต้องทำอะไร <small>${dateLabel(today)}</small></h2><div class="db-body g3">
-      <div class="db-box"><h3>⭐ ภารกิจวันนี้ <span class="sg-stars sm">${'★'.repeat(qd.stars)}<span class="off">${'★'.repeat(4 - qd.stars)}</span></span></h3>
-        ${qd.quests.map((x) => `<div class="sg-q ${x.done ? 'done' : ''}"><span class="sg-check">${x.done ? '✓' : ''}</span><span style="flex:1">${esc(x.t)}</span><span class="muted small">${esc(x.p)}</span></div>`).join('')}</div>
-      <div class="db-box"><h3>🧾 พรีออเดอร์ที่ต้องเตรียม</h3>
-        <div class="row spread small" style="align-items:flex-start"><span>วันนี้</span><span style="text-align:right">${preDay(today)}</span></div>
-        <div class="row spread small" style="align-items:flex-start;margin-top:8px"><span>พรุ่งนี้</span><span style="text-align:right">${preDay(tomorrow)}</span></div>
-        <a href="#preorders" class="db-link">ดูพรีออเดอร์ทั้งหมด →</a></div>
-      <div class="db-box"><h3>🚨 ของที่ต้องรีบซื้อ</h3>
-        ${urgent.length ? urgent.map((s) => `<a href="#stock" class="db-chip lv-${s.lv}">${icon(s.name)} ${esc(s.name)} ${s.lv === 'neg' ? 'ติดลบ' : `พอ ${num(s.days_left, 0)} วัน`} →</a>`).join('') : '<p class="pos small" style="margin:0">ของพอทุกอย่าง 👍</p>'}
-        ${ings.filter((i) => prices[i.id]?.jump).map((i) => `<a href="#settings?ing" class="db-chip">🧾 ราคา${esc(i.name)}แปลกไป เช็กบิล →</a>`).join('')}</div>
-    </div></section>
-
     <div id="ct-target"></div>
-    ${moneyHTML({ m, used: cogs, profit: salesProfit, fixed, stock: stockLeft, icon, label: monthLabel(selectedMonth), isNow, goal, rentName })}
-    <div id="ct-cost"></div>
+    <div class="db-pair">
+      <section class="db-sec s-money"><h2>💰 ${isNow ? 'กำไรเดือนนี้' : 'กำไรจากการขาย'} <small>${monthLabel(selectedMonth)}</small></h2><div class="db-body">
+        <div class="ct-tot flat"><div class="v ${salesProfit < 0 ? 'neg' : 'pos'}">${sign(salesProfit)} ฿</div></div>
+        <div><div class="sg-xp gold"><span style="width:${Math.max(0, Math.min(100, (salesProfit / goal) * 100))}%"></span></div><div class="muted small">${salesProfit >= goal ? 'ถึงเป้าแล้ว! 🎉' : 'จาก'}เป้า ${num(goal)} ฿</div></div>
+        <a href="#finance" class="db-link" style="margin:0">ดูแบบละเอียดที่หน้าการเงิน →</a></div></section>
+      <section class="db-sec s-today"><h2>📋 วันนี้ต้องทำอะไร <small>${dateLabel(today)}</small></h2><div class="db-body" style="gap:10px">
+        <div><div class="row spread small"><b>⭐ ภารกิจวันนี้</b><span>${left ? `เหลือ ${left} ข้อ` : 'ครบ 4 ข้อ 🎉'}</span></div>
+          ${qd.quests.filter((x) => !x.done).map((x) => `<div class="sg-q small"><span class="sg-check"></span><span style="flex:1">${esc(x.t)}</span><span class="muted small">${esc(x.p)}</span></div>`).join('')}</div>
+        <div class="row spread small" style="align-items:flex-start;flex-wrap:nowrap"><a href="#preorders" class="db-link" style="margin:0">🧾 พรีออเดอร์วันนี้</a><span style="text-align:right">${preDay(today)}</span></div>
+        <div class="row spread small" style="align-items:flex-start;flex-wrap:nowrap"><a href="#preorders" class="db-link" style="margin:0">🧾 พรีออเดอร์พรุ่งนี้</a><span style="text-align:right">${preDay(tomorrow)}</span></div>
+        <div class="small"><b>🚨 ของที่ต้องรีบซื้อ</b> ${urgent.length ? `<div style="margin-top:6px">${urgent.map((s) => `<a href="#stock" class="db-chip lv-${s.lv}">${icon(s.name)} ${esc(s.name)} ${s.lv === 'neg' ? 'ติดลบ' : `พอ ${num(s.days_left, 0)} วัน`} →</a>`).join('')}</div>` : '<span class="pos">ของพอทุกอย่าง 👍</span>'}
+          ${ings.filter((i) => prices[i.id]?.jump).map((i) => `<a href="#settings?ing" class="db-chip">🧾 ราคา${esc(i.name)}แปลกไป เช็กบิล →</a>`).join('')}</div>
+      </div></section>
+    </div>
 
     <section class="db-sec s-sales"><h2>🍙 ยอดขาย <small>${monthLabel(selectedMonth)}</small></h2><div class="db-body">
       <div class="g4 db-grid">
@@ -203,35 +238,24 @@ async function dashboard() {
       </div>
     </div></section>
 
-    <section class="db-sec s-goal"><h2>🎯 เป้าหมายและเลเวลร้าน</h2><div class="db-body g3">
+    <section class="db-sec s-goal"><h2>🎯 เลเวลร้านและคาดการณ์</h2><div class="db-body ct-two">
       <div class="db-box"><h3>🏅 เลเวลร้าน</h3><div class="row" style="gap:12px;flex-wrap:nowrap"><div class="sg-lv">Lv.${qd.lv}</div><div style="flex:1"><div class="row spread small"><span>ขายรวม ${num(qd.totalSold)} ลูก</span><span>${qd.xp}/100 XP</span></div><div class="sg-xp"><span style="width:${qd.xp}%"></span></div></div></div></div>
-      <div class="db-box"><h3>💰 เป้ากำไร ${num(goal)} ฿/เดือน</h3><div class="row spread small"><span>กำไรจากการขาย</span><b>${sign(salesProfit)} / ${num(goal)} ฿</b></div><div class="sg-xp gold"><span style="width:${Math.max(0, Math.min(100, (salesProfit / goal) * 100))}%"></span></div>
-        ${salesProfit >= goal ? '<div class="muted small" style="margin-top:6px">ถึงเป้าแล้ว! 🎉</div>' : ''}</div>
       <div class="db-box"><h3>🔮 ${isNow ? 'คาดการณ์สิ้นเดือน' : 'สรุปทั้งเดือน'}</h3><div class="row spread small"><span>${isNow ? 'ขายได้ประมาณ' : 'ขายได้'}</span><b>${isNow ? '~' : ''}${num(projSold)} ลูก</b></div><div class="row spread small"><span>กำไรจากการขาย</span><b class="${projProfit < 0 ? 'neg' : 'pos'}">${isNow ? '~' : ''}${sign(isNow ? projProfit : salesProfit)} ฿</b></div>
         ${isNow ? `<div class="muted small" style="margin-top:6px">คิดจากยอดเฉลี่ยตอนนี้ ~${num(m.sold / elapsed, 1)} ลูก/วัน (รวมวันที่ปิดร้าน)</div>` : ''}</div>
     </div></section>
   </div>`;
 
-  // เป้าต่อวันและต้นทุนต่อลูก วาดใหม่ทันทีที่เปลี่ยนจำนวนวันหรือยอดต่อวัน แล้วค่อยบันทึก
-  const drawPlan = () => {
-    p = makePlan();
-    const days = Math.max(1, set.open_days_per_month || 30), perDay = Math.max(1, set.plan_pieces_per_day || 33);
-    const tEl = box.querySelector('#ct-target'), cEl = box.querySelector('#ct-cost');
-    tEl.innerHTML = isNow ? targetHTML({ p, days, goal, sold: soldToday, todayLabel: dateLabel(today), rentName }) : '';
-    cEl.innerHTML = costHTML({ p, ex, costs, icon: fillIcon, fixed, days, perDay, avg3, avg7, rentName });
-    const other = p.total - p.mat;
-    box.querySelectorAll('[data-left]').forEach((b) => { const v = Number(b.dataset.left) - other; b.textContent = (v > 0 ? '+' : '') + baht(v); b.className = v < 0 ? 'neg' : 'pos'; });
-    tEl.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => savePlan('open_days_per_month', Number(b.dataset.days), 'เปิดร้านเดือนละกี่วัน')));
-    const setPerDay = (v) => savePlan('plan_pieces_per_day', Math.min(999, Math.max(1, Math.round(v) || 1)), 'คิดค่าเช่าต่อลูกจากขายวันละกี่ลูก');
-    cEl.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => setPerDay(perDay + Number(b.dataset.step))));
-    cEl.querySelector('#ct-perday').onchange = (e) => setPerDay(Number(e.target.value));
+  // เป้าต่อวัน วาดใหม่ทันทีที่เปลี่ยนจำนวนวันที่เปิดร้าน
+  const other = p.total - p.mat;
+  box.querySelectorAll('[data-left]').forEach((b) => { const v = Number(b.dataset.left) - other; b.textContent = (v > 0 ? '+' : '') + baht(v); b.className = v < 0 ? 'neg' : 'pos'; });
+  const drawTarget = (open) => {
+    if (!isNow) return;
+    p = money.makePlan();
+    const el = box.querySelector('#ct-target');
+    el.innerHTML = targetHTML({ p, days: money.days(), goal, sold: soldToday, todayLabel: dateLabel(today), rentName, open });
+    el.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => money.save('open_days_per_month', Number(b.dataset.days), 'เปิดร้านเดือนละกี่วัน', () => drawTarget(true))));
   };
-  const timers = {};
-  const savePlan = (key, value, label) => {
-    set[key] = value; drawPlan();
-    clearTimeout(timers[key]); timers[key] = setTimeout(() => q(db.from('settings').upsert({ key, value, label })).catch(() => {}), 500);
-  };
-  drawPlan();
+  drawTarget(false);
 
   const drawChart = (mode) => {
     const el = box.querySelector('#dchart');

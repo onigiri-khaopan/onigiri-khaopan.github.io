@@ -1,4 +1,4 @@
-// ต้นทุนเต็มต่อลูก (วัตถุดิบ + สติ๊กเกอร์ + ถุง + ค่าเช่า) เป้าต่อวัน และหน้าการเงินในหน้าภาพรวม
+// ต้นทุนเต็มต่อลูก (วัตถุดิบ + สติ๊กเกอร์ + ถุง + ค่าเช่า) เป้าต่อวัน และกำไรของเดือน
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
 const signed = (v) => (v > 0 ? '+' : '') + num(v);
@@ -44,16 +44,25 @@ export function extras({ ings, prices, recipe, set }) {
   };
 }
 
-/** มูลค่าของที่ยังไม่ได้ใช้ (สติ๊กเกอร์กับถุงหักส่วนที่ใช้ไปแล้วออก เพราะไม่ได้ตัดสต็อกตามสูตร) */
-export function stockOnHand({ stockRows, prices, ex, logs }) {
-  const made = logs.reduce((t, l) => t + l.made, 0);
-  const months = new Set(logs.filter((l) => l.made > 0).map((l) => l.log_date.slice(0, 7))).size;
-  return stockRows.map((s) => {
-    let left = Number(s.balance);
-    if (s.ingredient_id === ex.stickerId) left -= made * ex.stickerPerPiece;
-    if (s.ingredient_id === ex.bagId) left -= months * ex.bagUnits;
-    return { name: s.name, value: Math.max(0, left) * (Number(prices[s.ingredient_id]?.unit_price) || 0) };
-  }).filter((s) => s.value >= 0.5).sort((a, b) => b.value - a.value);
+/**
+ * กำไรจากการขายของเดือน แยกเป็นยอดขายต่อไส้และของที่ใช้ทีละอย่าง
+ * หักเฉพาะของที่ใช้ปั้นไปแล้ว ของที่ซื้อแล้วยังไม่ใช้นับเป็นสต็อก ไม่หักจากกำไร
+ */
+export function monthProfit({ logs, costs, ings, prices, recipe, ex, fixed }) {
+  const by = {};
+  for (const l of logs) { const f = (by[l.filling_id] ??= { made: 0, sold: 0 }); f.made += l.made; f.sold += l.sold; }
+  const priceOf = Object.fromEntries(costs.map((c) => [c.filling_id, Number(c.sell_price)]));
+  const sales = costs.filter((c) => by[c.filling_id]?.sold).map((c) => ({ name: c.name, qty: by[c.filling_id].sold,
+    value: logs.filter((l) => l.filling_id === c.filling_id).reduce((t, l) => t + l.sold * Number(l.special_price ?? priceOf[l.filling_id]), 0) })).sort((a, b) => b.value - a.value);
+  const made = logs.reduce((t, l) => t + l.made, 0), sold = logs.reduce((t, l) => t + l.sold, 0);
+  const nameOf = Object.fromEntries(ings.map((i) => [i.id, i])), acc = {};
+  for (const r of recipe) { const n = by[r.filling_id]?.made; if (n) acc[r.ingredient_id] = (acc[r.ingredient_id] || 0) + n * Number(r.qty_per_piece); }
+  const used = Object.entries(acc).map(([id, qty]) => ({ name: nameOf[id]?.name ?? 'วัตถุดิบที่ลบแล้ว', unit: nameOf[id]?.unit ?? '', qty, value: qty * (Number(prices[id]?.unit_price) || 0) }));
+  if (made && ex.sticker) used.push({ name: 'สติ๊กเกอร์', unit: 'ดวง', qty: made * ex.stickerPerPiece, value: made * ex.sticker });
+  const variable = used.reduce((t, u) => t + u.value, 0);
+  if (made && ex.bagMonth) used.push({ name: 'ถุง', unit: 'แพ็ก', qty: ex.bagPacks, value: ex.bagMonth });
+  const usedTotal = used.reduce((t, u) => t + u.value, 0), revenue = sales.reduce((t, s) => t + s.value, 0);
+  return { made, sold, sales, revenue, used: used.filter((u) => u.value > 0).sort((a, b) => b.value - a.value), usedTotal, variable, profit: revenue - usedTotal - fixed };
 }
 
 /** ตัวเลขต้นทุนและเป้าต่อวัน */
@@ -71,7 +80,7 @@ export function plan({ costs, mix, ex, fixed, goal, days, perDay }) {
 const DAY_CHOICES = [30, 26, 22];
 
 /** หมวด "วันนี้ต้องขายกี่ลูก" */
-export function targetHTML({ p, days, goal, sold, todayLabel, rentName }) {
+export function targetHTML({ p, days, goal, sold, todayLabel, rentName, open }) {
   if (p.even == null) return `<section class="db-sec s-goal"><h2>🎯 วันนี้ต้องขายกี่ลูก</h2><div class="db-body"><p class="neg" style="margin:0">ราคาขายยังไม่พอค่าวัตถุดิบ จึงคิดเป้าไม่ได้ ลองเช็กราคาขายและสูตรที่หน้าตั้งค่า</p></div></section>`;
   const choices = DAY_CHOICES.includes(days) ? DAY_CHOICES : [days, ...DAY_CHOICES].sort((a, b) => b - a);
   const scale = Math.max(p.goalDay, sold) * 1.1 || 1;
@@ -81,9 +90,9 @@ export function targetHTML({ p, days, goal, sold, todayLabel, rentName }) {
       <div class="ct-track" role="img" aria-label="วันนี้ขายได้ ${num(sold)} จากเป้า ${num(p.goalDay)} ลูก"><i style="width:${pos(sold)}"></i>
         <span class="ct-mk" style="left:${pos(p.even)}"><em class="u first">🏠 คุ้มทุน ${num(p.even)}</em></span>
         <span class="ct-mk" style="left:${pos(p.goalDay)}"><em class="u last">🎯 เป้า ${num(p.goalDay)}</em></span></div>
-      <div class="db-box"><h3>เปิดร้านเดือนละกี่วัน? <span class="muted small">แตะเลือกได้ เป้าต่อวันเปลี่ยนตาม</span></h3>
+      <details class="db-box ct-more" ${open ? 'open' : ''}><summary>คิดที่เปิดร้านเดือนละ ${days} วัน <span>เปลี่ยน</span></summary>
         <div class="ct-days"><div class="h"><span>เปิดเดือนละ</span><span>คุ้ม${rentName}</span><span>กำไร ${num(goal)} ฿</span></div>
-        ${choices.map((d) => `<button type="button" data-days="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}"><span>${d === days ? '●' : '○'} ${d} วัน</span><span>วันละ ${num(p.need(0, d))} ลูก</span><span>วันละ ${num(p.need(goal, d))} ลูก</span></button>`).join('')}</div></div>
+        ${choices.map((d) => `<button type="button" data-days="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}"><span>${d === days ? '●' : '○'} ${d} วัน</span><span>วันละ ${num(p.need(0, d))} ลูก</span><span>วันละ ${num(p.need(goal, d))} ลูก</span></button>`).join('')}</div></details>
       <div class="muted small">ขายเพิ่ม 1 ลูกหลังคุ้มทุน ได้เพิ่มประมาณ ${num(p.contrib, 2)} ฿ • คิดแบบขายหมดทุกลูก${rentName === 'ค่าเช่า' ? ' ยังไม่หักค่าแรง' : ''}</div>
     </div></section>`;
 }
@@ -110,24 +119,18 @@ export function costHTML({ p, ex, costs, icon, fixed, days, perDay, avg3, avg7, 
     </div></section>`;
 }
 
-/** หมวดการเงิน: กำไรจากการขาย / เงินสด / ของในสต็อก */
-export function moneyHTML({ m, used, profit, fixed, stock, icon, label, isNow, goal, rentName }) {
-  const stockTotal = stock.reduce((t, s) => t + s.value, 0);
-  const top = stock.slice(0, 5), rest = stockTotal - top.reduce((t, s) => t + s.value, 0);
-  const cash = Number(m.net_profit), diff = Number(m.purchase_cost) - used;
-  const row = (a, v, n) => `<div class="ct-row"><span>${a}<small>${n}</small></span><b>${v} ฿</b></div>`;
-  const col = (h, ask, rows, t, v, note) => `<div class="db-box ct-col"><h3>${h}</h3><div class="muted small">${ask}</div>${rows.join('')}<div class="ct-tot"><b>${t}</b><div class="v ${v < 0 ? 'neg' : 'pos'}">${signed(v)} ฿</div><div class="muted small">${note}</div></div></div>`;
-  const why = diff >= 0
-    ? `<b>ทำไมกำไรกับเงินสดต่างกัน ${num(diff)} ฿?</b><br>ซื้อของมา ${num(m.purchase_cost)} ฿ แต่ใช้ปั้นไป ${num(used)} ฿ ส่วนที่ต่างกันส่วนใหญ่ยังเป็นของในสต็อก`
-    : `<b>ทำไมกำไรกับเงินสดต่างกัน ${num(-diff)} ฿?</b><br>ใช้ของไป ${num(used)} ฿ แต่ซื้อเพิ่มแค่ ${num(m.purchase_cost)} ฿ เพราะหยิบของเก่าในสต็อกมาใช้`;
-  return `<section class="db-sec s-money"><h2>💰 การเงิน <small>${esc(label)}</small></h2><div class="db-body">
-      <div class="ct-two">
-        ${col('✅ กำไรจากการขาย', 'ขายแล้วคุ้มไหม? หักเฉพาะของที่ใช้ปั้นไปแล้ว', [row('ขายได้', signed(m.revenue), `${num(m.sold)} ลูก`), row('ของที่ใช้ปั้น', '−' + num(used), `${num(m.made)} ลูก รวมที่ขายไม่หมด`), row(rentName, '−' + num(fixed), 'เต็มเดือน')], 'กำไรจากการขาย', profit, `ใช้เลขนี้เทียบกับเป้า ${num(goal)}`)}
-        ${col('💸 เงินสดเข้าออก', 'เงินในมือเพิ่มหรือลด? หักทั้งบิลที่จ่าย', [row('ขายได้', signed(m.revenue), `${num(m.sold)} ลูก`), row('จ่ายซื้อของ', '−' + num(m.purchase_cost), 'ทุกบิล รวมของที่ยังไม่ได้ใช้'), row(rentName, '−' + num(fixed), 'เต็มเดือน')], 'เงินสดสุทธิ', cash, 'ใช้เลขนี้ดูว่าพอซื้อของรอบหน้าไหม')}
-      </div>
-      <div class="db-box ct-stock"><div class="hd"><div><h3>📦 ของในสต็อกตอนนี้</h3><div class="muted small">ซื้อแล้วแต่ยังไม่ใช้ ยังไม่หักจากกำไร จะหักตอนหยิบมาปั้น</div></div><div class="v">${num(stockTotal)} ฿</div></div>
-        <div>${top.map((s) => `<span class="st-chip">${icon(s.name)} ${esc(s.name)} <b>${num(s.value)} ฿</b></span>`).join('')}${rest >= 1 ? `<span class="st-chip">🧺 อื่นๆ <b>${num(rest)} ฿</b></span>` : ''}</div></div>
-      ${isNow ? `<div class="ct-vol why">${why}</div>` : ''}
-      <div class="muted small">${rentName === 'ค่าเช่า' ? 'ยังไม่หักค่าแรง • ' : ''}ของที่ใช้และของในสต็อกคิดจากสูตรและราคาบิลล่าสุด ไม่ใช่ของที่นับจริง</div>
+/** หมวดกำไรจากการขายแบบละเอียด */
+export function profitHTML({ month, fixed, goal, rentName, label, icon, fillIcon }) {
+  const qty = (u) => (u.unit === 'กรัม' && u.qty >= 1000 ? `${num(u.qty / 1000, 1)} กก.` : `${num(u.qty, u.qty % 1 && u.qty < 10 ? 1 : 0)} ${esc(u.unit)}`);
+  const pct = (v) => (v / month.usedTotal < 0.005 ? 'น้อยกว่า 1' : num((v / month.usedTotal) * 100));
+  const { profit } = month;
+  return `<section class="db-sec s-money"><h2>✅ กำไรจากการขาย <small>${esc(label)}</small></h2><div class="db-body">
+      <div class="db-box"><div class="ct-hd"><b>1. ขายได้ <span class="muted small">${num(month.sold)} ลูก</span></b><b>${signed(month.revenue)} ฿</b></div>
+        ${month.sales.length ? `<table class="ct-tb">${month.sales.map((s) => `<tr><td>${fillIcon(s.name)} ${esc(s.name)}</td><td>${num(s.qty)} ลูก</td><td>${num(s.value)} ฿</td></tr>`).join('')}</table>` : '<p class="muted small" style="margin:6px 0 0">ยังไม่มียอดขาย</p>'}</div>
+      <div class="db-box"><div class="ct-hd"><b>2. หักของที่ใช้ปั้น <span class="muted small">ปั้น ${num(month.made)} ลูก</span></b><b class="neg">${month.usedTotal ? '−' : ''}${num(month.usedTotal)} ฿</b></div>
+        ${month.used.length ? `<table class="ct-tb"><tr><th>วัตถุดิบ</th><th>ใช้ไป</th><th>เป็นเงิน</th><th>คิดเป็น</th></tr>${month.used.map((u) => `<tr><td>${icon(u.name)} ${esc(u.name)}</td><td>${qty(u)}</td><td>${num(u.value)} ฿</td><td>${esc(pct(u.value))}%</td></tr>`).join('')}</table>` : ''}</div>
+      <div class="db-box"><div class="ct-hd only"><b>3. หัก${rentName} <span class="muted small">เต็มเดือน</span></b><b class="neg">−${num(fixed)} ฿</b></div></div>
+      <div class="db-box k main"><span class="l">กำไรจากการขาย</span><b class="${profit < 0 ? 'neg' : ''}">${signed(profit)} ฿</b><span class="s">${num(month.revenue)} − ${num(month.usedTotal)} − ${num(fixed)} • เป้า ${num(goal)} ฿${rentName === 'ค่าเช่า' ? ' • ยังไม่หักค่าแรง' : ''}</span></div>
+      <div class="muted small">หักเฉพาะของที่ใช้ปั้นไปแล้ว คิดจากสูตรและราคาบิลล่าสุด ไม่ใช่ของที่ชั่งจริง</div>
     </div></section>`;
 }

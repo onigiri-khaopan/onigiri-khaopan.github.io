@@ -1,6 +1,6 @@
 // หน้าตั้งค่าแบบเกม: 3 แท็บ (ร้าน / วัตถุดิบ / ไส้และสูตร) มีน้องแมวผู้จัดการร้าน
 import { icon as baseIcon, CAT } from './stock-game.js?v=6';
-import { weighted } from './cost.js?v=1';
+import { weighted } from './cost.js?v=2';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 0) => (v == null || v === '' || isNaN(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -155,7 +155,7 @@ export function renderSettings(el, data, api) {
       <button type="button" class="st-csave" hidden>💾 บันทึก</button>
     </div>`;
   };
-  const fillTab = () => `<p class="muted small">ในการ์ดหักเฉพาะค่าวัตถุดิบ ต้นทุนที่รวมสติ๊กเกอร์ ถุง และค่าเช่าดูได้ที่หน้าภาพรวม • ไส้ที่ปิด "ขายอยู่" จะไม่แสดงในหน้าบันทึกรายวัน • ไส้หรือวัตถุดิบที่เคยมีประวัติขาย/ซื้อ จะถูกซ่อนแทนการลบ ตัวเลขย้อนหลังไม่เปลี่ยน</p>
+  const fillTab = () => `<p class="muted small">ในการ์ดหักเฉพาะค่าวัตถุดิบ ต้นทุนที่รวมสติ๊กเกอร์ ถุง และค่าเช่าดูได้ที่หน้าการเงิน • ไส้ที่ปิด "ขายอยู่" จะไม่แสดงในหน้าบันทึกรายวัน • ไส้หรือวัตถุดิบที่เคยมีประวัติขาย/ซื้อ จะถูกซ่อนแทนการลบ ตัวเลขย้อนหลังไม่เปลี่ยน</p>
     <div class="st-g3">${fills.map(fillCard).join('')}${fillCard({ id: 'new', name: '', sell_price: 25, active: true })}<button class="st-add" id="st-add-fill">＋ เพิ่มไส้ใหม่</button></div>
     <button class="st-save" id="st-save-fill">💾 บันทึกไส้และสูตร</button>`;
 
