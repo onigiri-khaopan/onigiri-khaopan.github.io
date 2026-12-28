@@ -13,12 +13,12 @@ function fillIcon(name) {
   return /ปู/.test(name) ? '🦀' : /กุ้ง|ไข่/.test(name) ? '🍤' : /ไก่/.test(name) ? '🍗' : /ทูน่า|ปลา/.test(name) ? '🐟' : '🍙';
 }
 
-// ข้าวที่หุง: ช่องกรอกเป็นถ้วย แต่ฐานข้อมูลเก็บเป็นกรัมเหมือนเดิม (สต็อกน้ำปรุงข้าวคิดจากกรัม)
+// ข้าวที่หุง: ช่องกรอกเป็นแก้ว แต่ฐานข้อมูลเก็บเป็นกรัมเหมือนเดิม (สต็อกน้ำปรุงข้าวคิดจากกรัม)
 const toCups = (g, cup) => (g == null ? '' : String(+(g / cup).toFixed(2)));
 const toGrams = (cups, cup) => (cups === '' ? null : +(Number(cups) * cup).toFixed(1));
 
 /**
- * data: { cupG (กรัมต่อข้าว 1 ถ้วย), date, today, fillings (filling_cost), logs (daily_log ของวันที่เลือก), note (day_notes), recent (daily_summary ล่าสุด เรียงใหม่→เก่า) }
+ * data: { cupG (กรัมต่อข้าว 1 แก้ว), date, today, fillings (filling_cost), logs (daily_log ของวันที่เลือก), note (day_notes), recent (daily_summary ล่าสุด เรียงใหม่→เก่า) }
  * api:  { save({ rows, emptyIds, rice, note }), deleteDay(date), toast(msg, isError), go(date) }
  */
 export function renderDaily(el, data, api) {
@@ -88,8 +88,8 @@ export function renderDaily(el, data, api) {
       ${recent.slice(0, 14).map((r) => `<tr><td><a href="#daily" data-go="${r.log_date}">${dLabel(r.log_date)}</a></td><td class="num">${num(r.made)}</td><td class="num">${num(r.sold)}</td><td class="num ${r.waste ? 'neg' : ''}">${num(r.waste)}</td><td class="num">${num(r.revenue, 2)}</td><td class="num">${num(r.waste_value, 2)}</td><td><button class="link" data-del-day="${r.log_date}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">ยังไม่มีข้อมูล</td></tr>'}
       </tbody></table></div></div>`;
 
-  const riceHint = (cups) => (cups === '' ? `1 ถ้วย = ${num(cupG)} กรัม` : `= ${num(riceGrams(cups))} กรัม`);
-  // ไม่ได้แก้จำนวนถ้วย = คงกรัมเดิมไว้ ไม่ให้เพี้ยนจากการปัดเศษ
+  const riceHint = (cups) => (cups === '' ? `1 แก้ว = ${num(cupG)} กรัม` : `= ${num(riceGrams(cups))} กรัม`);
+  // ไม่ได้แก้จำนวนแก้ว = คงกรัมเดิมไว้ ไม่ให้เพี้ยนจากการปัดเศษ
   const riceGrams = (cups) => (cups === toCups(note?.rice_cooked_g, cupG) ? note?.rice_cooked_g ?? null : toGrams(cups, cupG));
 
   const [m0, t0] = catLine();
@@ -100,7 +100,7 @@ export function renderDaily(el, data, api) {
     <div class="dl-score" id="dl-score">${score()}</div>
     <div class="row spread" style="margin:18px 0 10px"><h2 style="margin:0">🍙 ไส้ของ${date === today ? 'วันนี้' : 'วันที่ ' + dLabel(date)}</h2>${streak >= 2 ? `<span class="streak">🔥 ขายหมด ${streak} วันติด</span>` : ''}</div>
     <div class="fg" id="dl-cards">${st.map(card).join('')}</div>
-    <div class="extra"><label>🍚 ข้าวที่หุง (ถ้วย)<input type="number" min="0" step="any" inputmode="decimal" id="dl-rice" value="${toCups(note?.rice_cooked_g, cupG)}" placeholder="เช่น 8"><span class="hint" id="dl-rice-g">${riceHint(toCups(note?.rice_cooked_g, cupG))}</span></label>
+    <div class="extra"><label>🍚 ข้าวที่หุง (แก้ว)<input type="number" min="0" step="any" inputmode="decimal" id="dl-rice" value="${toCups(note?.rice_cooked_g, cupG)}" placeholder="เช่น 8"><span class="hint" id="dl-rice-g">${riceHint(toCups(note?.rice_cooked_g, cupG))}</span></label>
       <label>📝 หมายเหตุ<input type="text" id="dl-note" value="${esc(note?.note ?? '')}" placeholder="เช่น ฝนตก ขายช้า"></label></div>
     <button class="as-save" id="dl-save">💾 บันทึก${date === today ? 'วันนี้' : 'วันที่ ' + dLabel(date)}</button>
     <div class="row spread" style="margin:24px 0 10px"><h2 style="margin:0">📈 14 วันล่าสุด</h2><span class="muted small">🟩 ขาย 🟥 เสีย • แตะแท่งเพื่อเปิดวันนั้น</span></div>
@@ -147,7 +147,7 @@ export function renderDaily(el, data, api) {
       }
       const rice = el.querySelector('#dl-rice').value, nt = el.querySelector('#dl-note').value.trim();
       const riceG = riceGrams(rice);
-      if (Number(rice) > 50 && riceG !== note?.rice_cooked_g && !confirm(`ข้าว ${num(rice)} ถ้วย = ${num(riceG)} กรัม ถูกต้องไหม?\nช่องนี้กรอกเป็นถ้วยแล้ว ไม่ใช่กรัม`)) return;
+      if (Number(rice) > 50 && riceG !== note?.rice_cooked_g && !confirm(`ข้าว ${num(rice)} แก้ว = ${num(riceG)} กรัม ถูกต้องไหม?\nช่องนี้กรอกเป็นแก้วแล้ว ไม่ใช่กรัม`)) return;
       t.disabled = true;
       try {
         await api.save({ rows, emptyIds, rice: riceG, note: nt || null });
